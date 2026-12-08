@@ -68,6 +68,7 @@
       </header>
 
       <div class="trial-bar" id="trialBar" hidden></div>
+      <div class="trial-bar demo-bar" id="demoBar" hidden></div>
 
       <!-- SALES -->
       <section class="view active" id="view-sales">
@@ -95,7 +96,7 @@
               <div class="totals">
                 <div class="row"><span data-t="subtotal"></span><b id="tSub">0</b></div>
                 <div class="row"><span data-t="discount"></span><input id="discount" type="number" min="0" step="250" value="0" /></div>
-                <div class="row muted cost-profit"><span><span data-t="cost"></span> <span id="tCost">0</span></span><span class="profit"><span data-t="profit"></span> <b id="tProfit">0</b></span></div>
+                <div class="row muted cost-profit fin till"><span><span data-t="cost"></span> <span id="tCost">0</span></span><span class="profit"><span data-t="profit"></span> <b id="tProfit">0</b></span></div>
                 <div class="row grand"><span data-t="total"></span><b id="tTotal">0</b></div>
                 <div class="row"><span data-t="paid"></span><input id="paidInput" type="number" min="0" step="250" placeholder="0" /></div>
                 <div class="quick-cash" id="quickCash"></div>
@@ -189,6 +190,7 @@
           <button class="btn ghost" id="templateBtn" data-t="template"></button>
           <button class="btn ghost" id="exportBtn" data-t="backup"></button>
           <label class="btn ghost"><span data-t="restore"></span><input type="file" id="importFile" accept=".json" hidden /></label>
+          <button class="btn primary" id="startRealBtn" data-t="startReal"></button>
           <button class="btn ghost danger" id="resetBtn" data-t="resetDemo"></button>
         </div>
         <div class="card table-card"><table class="inv-table" id="invTable"></table></div>
@@ -202,7 +204,7 @@
         <div class="kpis" id="kpis"></div>
         <div class="dash-grid">
           <div class="card span2"><div class="card-head"><h2 data-t="todayByHour"></h2></div><div id="hourChart"></div></div>
-          <div class="card"><div class="card-head"><h2 data-t="last7"></h2></div><div id="chart7"></div></div>
+          <div class="card fin"><div class="card-head"><h2 data-t="last7"></h2></div><div id="chart7"></div></div>
           <div class="card"><div class="card-head"><h2 data-t="topSellers"></h2></div><div id="topSellers"></div></div>
           <div class="card"><div class="card-head"><h2 data-t="salesByShelf"></h2></div><div id="shelfSales"></div></div>
           <div class="card"><div class="card-head"><h2 data-t="reorder"></h2></div><div id="reorderList"></div></div>

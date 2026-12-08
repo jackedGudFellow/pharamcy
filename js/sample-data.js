@@ -430,7 +430,7 @@ export function sampleSales(drugs) {
 export function makeSale(items, date = new Date(), id) {
   const total = items.reduce((s, it) => s + it.price * it.qty, 0);
   const cost = items.reduce((s, it) => s + it.cost * it.qty, 0);
-  return { id: id || 'S' + Date.now().toString(36).toUpperCase(), at: date.toISOString(), items, total, cost, profit: total - cost, discount: 0 };
+  return { id: id || 'S' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase(), at: date.toISOString(), items, total, cost, profit: total - cost, discount: 0 };
 }
 
 // ---------- the real pharmacy (from the shelf photo, 23 Nov 2026) ----------

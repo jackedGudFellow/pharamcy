@@ -36,6 +36,7 @@
     if (!to) return;
     const pre = text.slice(0, to.i), post = text.slice(to.i + to.raw.length), o = { v: el._cur ?? 0 };
     el._tw?.kill();
+    el._final = text;                    // the real value; the screen shows in-between numbers while the tween runs
     el.classList.add('num');
     el._tw = g.to(o, {
       v: to.n, duration: Math.min(1.3, .55 + Math.abs(to.n - o.v) ** .2 * .08), ease: 'power3.out',
@@ -127,7 +128,13 @@
   // replay the entrance when a view is shown again
   const vo = new MutationObserver((muts) => muts.forEach((m) => {
     const v = m.target;
-    if (v.classList.contains('active')) { v.querySelectorAll(GROUPS).forEach((grp) => { grp._n = -1; }); requestAnimationFrame(() => { v.querySelectorAll(SEL).forEach((e) => { e._cur = 0; e._last = null; countUp(e); }); enter(v); LISTS.forEach(flip); }); }
+    if (v.classList.contains('active')) { v.querySelectorAll(GROUPS).forEach((grp) => { grp._n = -1; }); requestAnimationFrame(() => { v.querySelectorAll(SEL).forEach((e) => {
+      // A count-up cut short (the view was left mid-tween) leaves an in-between
+      // number on screen. Put the real value back before replaying, or the replay
+      // would count up to that wrong number and stop there.
+      if (e._tw) { e._tw.kill(); e._tw = null; if (e._final && e.textContent === e._last && e.firstChild?.nodeType === 3) e.firstChild.nodeValue = e._final; }
+      e._cur = 0; e._last = null; countUp(e);
+    }); enter(v); LISTS.forEach(flip); }); }
   }));
   document.querySelectorAll('.view').forEach((v) => vo.observe(v, { attributes: true, attributeFilter: ['class'] }));
 

@@ -33,6 +33,12 @@ function openDB() {
     r.onblocked = () => rej(new Error('IndexedDB blocked'));
   });
 }
+function readLS() {
+  let raw = null;
+  try { raw = localStorage.getItem(KEY); } catch (_) { return null; }
+  if (!raw) return null;
+  try { return { ok: true, data: JSON.parse(raw) }; } catch (_) { return { ok: false, raw }; }
+}
 const reqDone = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
 async function readSaved() {
@@ -46,18 +52,31 @@ async function readSaved() {
     ]);
     if (data) {
       savedPhotos = new Map(keys.map((k, i) => [k, photos[i]]));
-      (data.drugs || []).forEach((d) => { const p = savedPhotos.get(d.id); if (p) d.photo = p; });
+      if (Array.isArray(data.drugs)) data.drugs.forEach((d) => { const p = d && savedPhotos.get(d.id); if (p) d.photo = p; });
+      // A session that could not open IndexedDB saved to localStorage instead.
+      // If that copy is newer, it is the real one: take it (it then moves to IndexedDB).
+      const ls = readLS();
+      if (ls && ls.ok && ls.data?.savedAt && (!data.savedAt || ls.data.savedAt > data.savedAt)) return { data: ls.data, from: 'ls' };
       return { data, from: 'idb' };
     }
   } catch (err) { db = null; console.warn('IndexedDB unavailable, using localStorage', err); }
-  try { const raw = localStorage.getItem(KEY); if (raw) return { data: JSON.parse(raw), from: 'ls' }; } catch (_) { /* storage unavailable */ }
+  const ls = readLS();
+  if (ls) return ls.ok ? { data: ls.data, from: 'ls' } : { data: ls.raw, from: 'ls', unreadable: true };
   return null;
 }
 
 let loadedFrom = null;
+// Set when saved data exists but cannot be read. The app then starts on the demo
+// catalogue but saving stays OFF, so the unreadable data is never overwritten,
+// until the person has seen the warning and chosen what to do.
+let damaged = null;
+export const damagedData = () => damaged;
+// Nothing was saved on this device before: the person has not chosen demo or real data yet.
+export const isFirstRun = () => !loadedFrom && !damaged;
 async function load() {
   const saved = await readSaved();
   loadedFrom = saved?.from || null;
+  if (saved?.unreadable) { damaged = { data: saved.data, from: saved.from, error: 'unreadable JSON' }; return fresh(); }
   try {
     if (saved) {
       const s = saved.data;
@@ -71,10 +90,35 @@ async function load() {
         upgradeDemo(st);
         return st;
       }
+      damaged = { data: saved.data, from: saved.from, error: 'no drug list' };
     }
-  } catch (_) { /* storage unavailable */ }
+  } catch (err) {
+    if (saved) damaged = { data: saved.data, from: saved.from, error: String(err?.message || err) };
+  }
   return fresh();
 }
+
+// Keeps a copy of unreadable data under its own key, which nothing ever
+// overwrites or deletes, then turns saving back on. Called only after the
+// person has chosen to start again.
+export async function acceptDamaged() {
+  if (!damaged) return;
+  const copy = typeof damaged.data === 'string' ? damaged.data : JSON.stringify(damaged.data);
+  const key = 'state-damaged-' + new Date().toISOString();
+  if (db) {
+    const tx = db.transaction([MAIN], 'readwrite');
+    tx.objectStore(MAIN).put(copy, key);
+    await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = tx.onabort = () => rej(tx.error); });
+  } else {
+    localStorage.setItem(KEY + '.damaged', copy);
+  }
+  damaged = null;
+  persist();
+}
+// Restoring a backup or starting over is the person's answer to unreadable data:
+// keep the copy, then let saving resume.
+function keepDamagedThenSave() { if (damaged) acceptDamaged().catch(saveFailed); }
+export const damagedText = () => (damaged ? (typeof damaged.data === 'string' ? damaged.data : JSON.stringify(damaged.data, null, 1)) : '');
 
 function fresh() {
   const drugs = sampleDrugs().map(normalize);
@@ -222,7 +266,7 @@ export async function takeOverTab() {
 export const state = await load();
 migrate();
 // Data saved by older versions in localStorage moves to IndexedDB once.
-if (db && loadedFrom === 'ls' && tab.owner) {
+if (db && loadedFrom === 'ls' && tab.owner && !damaged) {
   writeNow().then(() => { try { localStorage.removeItem(KEY); } catch (_) { /* */ } }).catch(saveFailed);
 }
 
@@ -256,7 +300,9 @@ export function snapshot() {
   };
 }
 
+let lastSaveError = null;
 function saveFailed(e) {
+  lastSaveError = e || new Error('save failed');
   console.error('Save failed', e);
   if (e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || ''))) listeners.forEach((fn) => fn('storageFull'));
   else listeners.forEach((fn) => fn('saveFailed'));
@@ -264,8 +310,9 @@ function saveFailed(e) {
 
 async function writeNow() {
   if (!tab.owner) return; // read-only tab: another tab is the till
+  if (damaged) return;    // unreadable saved data is waiting for a decision: never write over it
   const snap = snapshot();
-  if (!db) { localStorage.setItem(KEY, JSON.stringify(snap)); return; }
+  if (!db) { localStorage.setItem(KEY, JSON.stringify({ ...snap, savedAt: new Date().toISOString() })); lastSaveError = null; return; }
   const changed = [], keep = new Set(), invoiceKeys = new Set();
   const drugs = snap.drugs.map(({ photo, ...d }) => {
     if (photo) { keep.add(d.id); if (savedPhotos.get(d.id) !== photo) changed.push([d.id, photo]); }
@@ -285,6 +332,7 @@ async function writeNow() {
   changed.forEach(([k, v]) => savedPhotos.set(k, v));
   for (const [k, v] of pendingInvoicePhotos) if (savedPhotos.get(k) === v) pendingInvoicePhotos.delete(k);
   gone.forEach((k) => savedPhotos.delete(k));
+  lastSaveError = null;
 }
 
 // Several changes in one go (one click, one sale) are saved as a single write.
@@ -297,6 +345,11 @@ function persist() {
 }
 // Resolves once everything changed so far is on disk.
 export const saved = () => new Promise((res) => queueMicrotask(() => chain.then(res, res)));
+// True once everything changed so far is really on disk. A sale is not done
+// until this says so: the receipt must never promise a sale the device lost.
+export async function savedOk() { await saved(); return !damaged && !lastSaveError; }
+// Tries to write the current state again after a failed save.
+export function retrySave() { persist(); return savedOk(); }
 
 let velCache = null;
 export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
@@ -830,10 +883,20 @@ export function startEmpty(shopName) {
   const settings = { lang: s.lang || 'en', theme: s.theme || 'auto', quality3d: s.quality3d, expiryDays: s.expiryDays || 60, migrations: s.migrations || [], demoVersion: DEMO_VERSION, shopName: shopName || '', staff: '' };
   Object.assign(state, clone(EMPTY), { drugs: [], sales: [], layout: clone(LAYOUT), settings });
   log('reset', 'new empty pharmacy');
+  keepDamagedThenSave();
   emit('reset');
 }
-export function resetDemo() { const keep = { ...state.settings }; const staff = state.staff; const f = fresh(); Object.assign(state, f, { staff: staff || [] }); state.settings = { ...f.settings, ...keep, migrations: [] }; migrate(); emit('reset'); }
-export function exportJSON() { return JSON.stringify(snapshot(), null, 2); }
+export function resetDemo() { const keep = { ...state.settings }; const staff = state.staff; const f = fresh(); Object.assign(state, f, { staff: staff || [] }); state.settings = { ...f.settings, ...keep, migrations: [] }; migrate(); keepDamagedThenSave(); emit('reset'); }
+// PIN and recovery verifiers are secrets: a 4-6 digit PIN can be brute-forced
+// offline from its hash. Files that leave the device never carry them.
+const SECRET_STAFF = ['salt', 'pinHash', 'kdf', 'kdfIterations', 'pinLen'];
+export function shareableSnapshot() {
+  const snap = clone(snapshot());
+  snap.staff = (snap.staff || []).map((m) => { const c = { ...m }; SECRET_STAFF.forEach((k) => delete c[k]); return c; });
+  if (snap.settings) delete snap.settings.recovery;
+  return snap;
+}
+export function exportJSON() { return JSON.stringify(shareableSnapshot(), null, 2); }
 // A backup carries the keys snapshot() writes and nothing else. Checked before
 // any of it touches the live state, so a crafted or corrupt file is refused and
 // the current data stays exactly as it was.
@@ -884,7 +947,16 @@ export function restoreSnapshot(data) {
   if (!next.layout || !Array.isArray(next.layout.units)) next.layout = clone(LAYOUT);
   if (!next.suppliers.length) next.suppliers = sampleSuppliers();
   sanitizeLayout(next.layout); sanitizeSettings(next.settings);
+  // Backup files carry no PINs (shareableSnapshot). Keep each person's current
+  // PIN, so a restore can never switch staff logins off.
+  for (const m of next.staff || []) {
+    const cur = (state.staff || []).find((x) => x.id === m.id);
+    if (!m.pinHash && cur?.pinHash) SECRET_STAFF.forEach((k) => { if (k in cur) m[k] = cur[k]; });
+  }
+  for (const cur of state.staff || []) if (cur.pinHash && !(next.staff || []).some((m) => m.id === cur.id)) next.staff.push(clone(cur));
+  if (!saved.settings?.recovery && state.settings.recovery) next.settings.recovery = state.settings.recovery;
   Object.assign(state, next);
+  keepDamagedThenSave();
   emit('reset');
 }
 export function importJSON(text) { restoreSnapshot(JSON.parse(text)); }

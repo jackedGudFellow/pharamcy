@@ -411,6 +411,11 @@ export async function connect(mode) {
   startSync();
 }
 
+// Forget this device's link to the shared pharmacy without touching the server.
+// Used when local data was lost: comparing it with the old shadow would read as
+// "everything was deleted" and wipe the pharmacy for every till.
+export function unlinkLocal() { stopSync(); meta = { device: meta.device }; saveMeta(); }
+
 export function setPaused(p) { meta.paused = !!p; saveMeta(); syncNow(); }
 
 // A code another device scans to use the same Supabase project (public values only).

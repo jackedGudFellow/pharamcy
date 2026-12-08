@@ -172,7 +172,7 @@ export function openDrugForm(opts = {}) {
       </div>
       <div class="form-side">
         <div class="preview3d" data-preview><div class="cap">${t('preview')}</div></div>
-        <div class="margin-box"><small>${t('profit')} / ${t('each')}</small><div class="v" data-margin>—</div></div>
+        <div class="margin-box fin"><small>${t('profit')} / ${t('each')}</small><div class="v" data-margin>—</div></div>
       </div>
     </div>`;
 
@@ -297,9 +297,9 @@ export function openDrugDetail(drug, actions = {}) {
         <div class="sub">${[isAr() ? (drug.nameAr ? drug.name : '') : drug.nameAr, drug.generic].filter(Boolean).map(esc).join(' · ')}</div>
         <div class="tt-row" style="display:flex;gap:6px;flex-wrap:wrap">${statusPill(drug)}${drug.rx ? `<span class="pill rx">${t('rx')}</span>` : ''}${drug.fridge ? `<span class="pill fridge">❄ ${t('fridge')}</span>` : ''}<span class="pill loc">${esc(locLabel(drug.loc))}</span></div>
         <div class="kv">
-          <div><small>${t('cost')}</small><b>${money(drug.cost)}</b></div>
+          <div class="fin"><small>${t('cost')}</small><b>${money(drug.cost)}</b></div>
           <div><small>${t('price')}</small><b>${money(drug.price)}</b></div>
-          <div><small>${t('margin')}</small><b style="color:var(--ok)">${money(drug.price - drug.cost)} · ${margin}%</b></div>
+          <div class="fin"><small>${t('margin')}</small><b style="color:var(--ok)">${money(drug.price - drug.cost)} · ${margin}%</b></div>
           <div><small>${t('stock')}</small><b>${drug.qty} ${t('units')}</b></div>
           <div><small>${t('expiry')}</small><b>${esc(drug.expiry || '—')}</b>${Number.isFinite(days) ? `<small>${days} ${t('days')}</small>` : ''}</div>
           <div><small>${t('barcode')}</small><b style="font-size:12.5px">${esc(drug.barcode || '—')}</b><small>${t('batch')}: ${esc(drug.batch || '—')}</small></div>
@@ -308,7 +308,7 @@ export function openDrugDetail(drug, actions = {}) {
         <b style="font-size:13px">${t('batches')}</b>
         <div class="batch-list">${drug.batches.map((b, i) => { const bd = b.expiry ? Math.round((dayStart(b.expiry) - new Date(new Date().toDateString())) / 864e5) : null; return `
           <div class="batch-row ${i === 0 && drug.qty > 0 ? 'first' : ''}"><span class="pill loc">${esc(b.batch || '—')}</span><span>${esc(b.expiry || '—')}${bd !== null ? ` <small>(${bd} ${t('days')})</small>` : ''}</span><b>${b.qty} ${t('units')}</b>${isExpired(b) ? `<span class="pill expired">${t('expiredR')}</span>` : i === 0 && drug.qty > 0 ? `<span class="pill ok">${t('sellsFirst')}</span>` : ''}${b.qty > 0 && !isCashier() ? `<button class="link-btn" data-wo="${b.id}" title="${t('writeOff')}">🗑</button>` : ''}</div>`; }).join('')}</div>
-        <details class="ph-hist"><summary>${t('priceHistory')} (${(drug.priceHistory || []).length})</summary>${ph.length ? ph.map((p) => `<div class="batch-row"><small>${new Date(p.at).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: '2-digit' })}</small><span>${t('cost')} ${money(p.oldCost)} → <b>${money(p.cost)}</b></span><span>${t('price')} ${money(p.oldPrice)} → <b>${money(p.price)}</b></span>${p.by ? `<small>${esc(p.by)}</small>` : ''}${p.invoiceNumber ? `<small class="ph-invoice">${t('invoicePriceFrom')}: ${esc(p.invoiceNumber)}${p.supplier ? ` · ${esc(p.supplier)}` : ''}</small>` : ''}</div>`).join('') : `<small style="color:var(--muted)">${t('noPriceChanges')}</small>`}</details>
+        <details class="ph-hist fin"><summary>${t('priceHistory')} (${(drug.priceHistory || []).length})</summary>${ph.length ? ph.map((p) => `<div class="batch-row"><small>${new Date(p.at).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: '2-digit' })}</small><span>${t('cost')} ${money(p.oldCost)} → <b>${money(p.cost)}</b></span><span>${t('price')} ${money(p.oldPrice)} → <b>${money(p.price)}</b></span>${p.by ? `<small>${esc(p.by)}</small>` : ''}${p.invoiceNumber ? `<small class="ph-invoice">${t('invoicePriceFrom')}: ${esc(p.invoiceNumber)}${p.supplier ? ` · ${esc(p.supplier)}` : ''}</small>` : ''}</div>`).join('') : `<small style="color:var(--muted)">${t('noPriceChanges')}</small>`}</details>
         ${(drug.barcodes || []).length ? `<div class="sub">${t('linkedCodes')}: ${drug.barcodes.map(esc).join(', ')}</div>` : ''}
         ${u ? `<div class="sub">📍 ${esc(unitName(u))} · ${t('level')} ${drug.loc.level + 1} · ${t('slot')} ${drug.loc.slot + 1}</div>` : ''}
         <b style="font-size:13px">${t('alternativesTitle')}</b>

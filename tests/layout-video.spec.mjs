@@ -299,6 +299,10 @@ test('a cashier is refused and the video screen never opens', async ({ page }) =
     sessionStorage.setItem('pharmacy3d.user', 'u-cash');
   });
   await page.reload();
+  // The lock screen asks the cashier for her PIN again after a reload.
+  await expect(page.locator('#lockScreen .lock-pin')).toBeVisible();
+  await page.keyboard.type('1234');
+  await expect(page.locator('#lockScreen')).toHaveCount(0);
   await expect(page.locator('#drugGrid .drug-card').first()).toBeVisible();
   await page.locator('.nav-btn[data-view="shelves"]').click();
   const before = await S(page, (s) => s.getDrug('d01').loc);

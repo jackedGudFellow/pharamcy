@@ -41,9 +41,9 @@ export function renderInventory(actions) {
     cost: (d) => d.cost, price: (d) => d.price, margin: (d) => (d.price ? (d.price - d.cost) / d.price : 0), expiry: (d) => daysToExpiry(d),
   }[inv.sort];
   if (!inv.q) rows.sort((a, b) => (key(a) > key(b) ? 1 : key(a) < key(b) ? -1 : 0) * inv.dir);
-  const th = (k, label) => `<th data-sort="${k}" class="${inv.sort === k ? 'sorted' : ''}">${esc(label)} ${inv.sort === k ? (inv.dir > 0 ? '↑' : '↓') : ''}</th>`;
+  const th = (k, label, cls = '') => `<th data-sort="${k}" class="${inv.sort === k ? 'sorted' : ''} ${cls}">${esc(label)} ${inv.sort === k ? (inv.dir > 0 ? '↑' : '↓') : ''}</th>`;
   $('#invTable').innerHTML = `
-    <thead><tr>${th('name', t('name'))}${th('barcode', t('barcode'))}${th('loc', t('location'))}${th('qty', t('stock'))}${th('cost', t('cost'))}${th('price', t('price'))}${th('margin', t('margin'))}${th('expiry', t('expiry'))}<th>${t('status')}</th><th></th></tr></thead>
+    <thead><tr>${th('name', t('name'))}${th('barcode', t('barcode'))}${th('loc', t('location'))}${th('qty', t('stock'))}${th('cost', t('cost'), 'fin')}${th('price', t('price'))}${th('margin', t('margin'), 'fin')}${th('expiry', t('expiry'))}<th>${t('status')}</th><th></th></tr></thead>
     <tbody>${rows.map((d) => {
       const pct = Math.min(100, (d.qty / Math.max(1, d.minStock * 4)) * 100);
       const s = status(d); const col = s === 'out' ? 'var(--danger)' : s === 'low' ? 'var(--warn)' : 'var(--ok)';
@@ -53,9 +53,9 @@ export function renderInventory(actions) {
         <td class="num">${esc(d.barcode || '—')}</td>
         <td><span class="pill loc">${esc(locLabel(d.loc))}</span></td>
         <td class="num"><b>${d.qty}</b><div class="stockbar"><i style="width:${pct}%;background:${col}"></i></div></td>
-        <td class="num">${money(d.cost)}</td>
+        <td class="num fin">${money(d.cost)}</td>
         <td class="num"><b>${money(d.price)}</b></td>
-        <td class="num ok-text">${d.price ? Math.round(((d.price - d.cost) / d.price) * 100) : 0}%</td>
+        <td class="num ok-text fin">${d.price ? Math.round(((d.price - d.cost) / d.price) * 100) : 0}%</td>
         <td class="num">${esc(d.expiry || '—')}<br><small style="color:var(--muted)">${Number.isFinite(days) ? `${days} ${t('days')}` : ''}</small></td>
         <td>${statusPill(d)}</td>
         <td><button class="icon-btn" data-locate="${d.id}" title="${t('locate')}"><svg viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg></button>${isCashier() ? '' : `<button class="icon-btn" data-edit="${d.id}" title="${t('edit')}"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>`}</td>
@@ -104,12 +104,12 @@ export function renderDashboard(actions) {
   $('#dashNote').textContent = `${t('today')} · ${new Date().toLocaleDateString(locale0, { weekday: 'long', day: 'numeric', month: 'long' })} · ${t('soFarToday')} (${new Date().toLocaleTimeString(locale0, { hour: '2-digit', minute: '2-digit' })})`;
   const delta = (x, y) => (y ? Math.round(((x - y) / y) * 100) : null);
   const week = Array.from({ length: 7 }, (_, i) => todayStats(i - 6));
-  const kpi = (label, val, d, color, spark = '') => `<div class="card kpi" style="--k:${color}"><small>${esc(label)}</small><div class="v">${val}</div>${d === null ? '' : `<div class="delta ${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d)}% <span style="color:var(--muted);font-weight:500">${t('sameTime')}</span></div>`}${spark}</div>`;
+  const kpi = (label, val, d, color, spark = '', cls = '') => `<div class="card kpi ${cls}" style="--k:${color}"><small>${esc(label)}</small><div class="v">${val}</div>${d === null ? '' : `<div class="delta ${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d)}% <span style="color:var(--muted);font-weight:500">${t('sameTime')}</span></div>`}${spark}</div>`;
   $('#kpis').innerHTML = [
     kpi(t('revenue') + ' · ' + t('today'), money(a.revenue), delta(a.revenue, b.revenue), '#2563eb', sparkline(week.map((w) => w.revenue))),
-    kpi(t('cost'), money(a.cost), null, '#64748b'),
-    kpi(t('profit'), money(a.profit), delta(a.profit, b.profit), '#16a34a', sparkline(week.map((w) => w.profit))),
-    kpi(t('margin'), Math.round(a.margin) + '%', null, '#0d9488'),
+    kpi(t('cost'), money(a.cost), null, '#64748b', '', 'fin'),
+    kpi(t('profit'), money(a.profit), delta(a.profit, b.profit), '#16a34a', sparkline(week.map((w) => w.profit)), 'fin'),
+    kpi(t('margin'), Math.round(a.margin) + '%', null, '#0d9488', '', 'fin'),
     kpi(t('salesCount'), a.count, delta(a.count, b.count), '#9333ea', sparkline(week.map((w) => w.count), String)),
     kpi(t('itemsSold'), a.items, delta(a.items, b.items), '#ea580c', sparkline(week.map((w) => w.items), String)),
     kpi(t('losses'), money(lossesThisMonth()), null, '#e11d48'),
@@ -209,14 +209,14 @@ export function openEodReport() {
     <div class="sub" style="color:var(--muted)">${esc(date)} · ${new Date().toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</div>
     <div class="kv">
       <div><small>${t('revenue')}</small><b>${money(a.revenue)}</b></div>
-      <div><small>${t('cost')}</small><b>${money(a.cost)}</b></div>
-      <div><small>${t('profit')}</small><b style="color:var(--ok)">${money(a.profit)}</b></div>
+      <div class="fin"><small>${t('cost')}</small><b>${money(a.cost)}</b></div>
+      <div class="fin"><small>${t('profit')}</small><b style="color:var(--ok)">${money(a.profit)}</b></div>
       <div><small>${t('salesCount')}</small><b>${a.count}</b></div>
       <div><small>${t('itemsSold')}</small><b>${a.items}</b></div>
       <div><small>${t('discounts')}</small><b>${money(disc)}</b></div>
     </div>
     <h4>${t('byCategory')}</h4>
-    <div class="list" style="padding:0">${cats.map(([c, v]) => `<div class="list-row"><div class="grow"><b>${esc(c)}</b> <small>${v.n} ${t('units')}</small></div><span>${money(v.rev)}</span><small style="color:var(--ok);width:110px;text-align:end">+${money(v.profit)}</small></div>`).join('') || '<div class="empty-note">—</div>'}</div>
+    <div class="list" style="padding:0">${cats.map(([c, v]) => `<div class="list-row"><div class="grow"><b>${esc(c)}</b> <small>${v.n} ${t('units')}</small></div><span>${money(v.rev)}</span><small class="fin" style="color:var(--ok);width:110px;text-align:end">+${money(v.profit)}</small></div>`).join('') || '<div class="empty-note">—</div>'}</div>
     <h4>${t('topSellers')}</h4>
     <div class="list" style="padding:0">${top.map(([n, q]) => `<div class="list-row"><div class="grow">${esc(n)}</div><b>${q}</b></div>`).join('') || '<div class="empty-note">—</div>'}</div>
     <h4>${t('rxLog')} (${rx.length})</h4>
@@ -224,9 +224,9 @@ export function openEodReport() {
   </div>`;
   const text = [
     `${t('eodReport')} — ${date}`,
-    `${t('revenue')}: ${money(a.revenue)}`, `${t('cost')}: ${money(a.cost)}`, `${t('profit')}: ${money(a.profit)}`,
+    `${t('revenue')}: ${money(a.revenue)}`, ...(isCashier() ? [] : [`${t('cost')}: ${money(a.cost)}`, `${t('profit')}: ${money(a.profit)}`]),
     `${t('salesCount')}: ${a.count} · ${t('itemsSold')}: ${a.items} · ${t('discounts')}: ${money(disc)}`,
-    '', `${t('byCategory')}:`, ...cats.map(([c, v]) => `  ${c}: ${money(v.rev)} (+${money(v.profit)})`),
+    '', `${t('byCategory')}:`, ...cats.map(([c, v]) => `  ${c}: ${money(v.rev)}${isCashier() ? '' : ` (+${money(v.profit)})`}`),
     '', `${t('topSellers')}:`, ...top.map(([n, q]) => `  ${n} × ${q}`),
     '', `${t('rxLog')}: ${rx.length}`,
   ].join('\n');

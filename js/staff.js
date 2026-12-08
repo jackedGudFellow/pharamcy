@@ -119,9 +119,11 @@ export function startStaff() {
   if (accountsOn()) return startAccounts();
   if (!loginsOn()) { setActor(null); return; }
   let id = null; try { id = sessionStorage.getItem(SESSION); } catch (_) { /* */ }
+  // The id kept for this tab is only a hint of who was working: anyone can edit
+  // it in the browser, so trusting it signed people in as a pharmacist without
+  // a PIN. After a reload the same person just types their PIN again.
   const m = id && staffList().find((s) => s.id === id && s.pinHash);
-  if (m) { setActor({ id: m.id, name: m.name, role: m.role }); document.documentElement.dataset.role = m.role; }
-  else showLock();
+  showLock(m);
   armIdleLock();
 }
 
@@ -192,7 +194,7 @@ async function tryPin(m, pin) {
 }
 
 // ---------- lock screen ----------
-export function showLock() {
+export function showLock(who) {
   if ($('#lockScreen')) return;
   const el = document.createElement('div');
   el.id = 'lockScreen'; el.className = 'lock-screen';
@@ -223,7 +225,8 @@ export function showLock() {
     if (e.target.closest('[data-back]')) { stop?.(); $('.lock-people', el).hidden = false; $('.lock-pin', el).hidden = true; }
     if (e.target.closest('[data-forgot]')) openRecovery();
   });
-  if (people.length === 1) pick(people[0]);
+  if (who && people.some((p) => p.id === who.id)) pick(who);
+  else if (people.length === 1) pick(people[0]);
 }
 
 // Recovery code shown once when logins were turned on.

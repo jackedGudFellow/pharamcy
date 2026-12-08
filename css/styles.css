@@ -1096,3 +1096,8 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); ou
   .ph-tools { top: 72px; }
   .ph-overlay::before { height: 140px; }
 }
+
+/* Cost, profit and margin: never shown to a cashier; on the sales screen and
+   receipt they can also be hidden for a counter screen customers can see. */
+html[data-role="cashier"] .fin,
+html.hide-till-fin .fin.till { display: none !important; }

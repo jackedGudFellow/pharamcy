@@ -1,9 +1,9 @@
 // App shell: navigation, sales screen, virtual pharmacy, scan-the-pharmacy mode.
-import { state, subscribe, getDrug, byBarcode, checkout, stockShortages, status, alternatives, interactionsFor, locLabel, unitById, slotOccupants, setLocation, updateDrug, setSetting, exportJSON, importJSON, resetDemo, salesBetween, daysToExpiry, expiredBatches, isDemoData } from './store.js';
+import { state, subscribe, getDrug, byBarcode, checkout, stockShortages, status, alternatives, interactionsFor, locLabel, unitById, slotOccupants, setLocation, updateDrug, setSetting, exportJSON, importJSON, resetDemo, salesBetween, daysToExpiry, expiredBatches, isDemoData, startEmpty } from './store.js';
 import { t, money, drugName, searchDrugs, unitName, isAr } from './i18n.js';
 import { $, $$, esc, toast, openModal, closeTopModal, hasModal, confirmBox, transition, download, beep } from './ui.js';
 import { load3D } from './lazy3d.js';
-import { tab, takeOverTab, dayStart, localDay } from './store.js';
+import { tab, takeOverTab, dayStart, localDay, damagedData, damagedText, acceptDamaged, savedOk, retrySave } from './store.js';
 import { folderSupported, folderStatus, chooseFolder, saveToFolder, noteOffsite, lastOffsite } from './backup.js';
 import { openSyncSetup } from './sync-ui.js';
 import { openDrugForm, openDrugDetail, openQuickAdd, statusPill } from './dialogs.js';
@@ -23,7 +23,7 @@ import { bindLayoutEditor, startWalk, stop as stopLayout } from './layout-editor
 import { startStaff, onUserChange, renderUserChip, signOut, requirePharmacist, openStaffManager, loginsOn, isCashier } from './staff.js';
 import { allergyWarnings, duplicateIngredients, currentUser } from './store.js';
 import { openCashCount } from './cash.js';
-import { startSync, syncConfig } from './sync.js';
+import { startSync, syncConfig, linkedShop, connect, unlinkLocal } from './sync.js';
 import { accountsOn, myMember, onAccountChange } from './cloud.js';
 import { showTrialEnded } from './account-ui.js';
 import { bindSyncChip, syncSection, bindSyncSection } from './sync-ui.js';
@@ -59,6 +59,7 @@ function applySettings() {
   const th = themeOf(state.settings.theme);
   document.documentElement.dataset.theme = th.id;
   document.documentElement.classList.toggle('cashier', !!state.settings.cashier);
+  document.documentElement.classList.toggle('hide-till-fin', !!state.settings.hideTillFin);
   document.querySelector('meta[name="theme-color"]').content = th.bar;
   scene?.setTheme(th.dark, th.scene, th.id);
   // Small copy read by the script at the top of index.html on the next load.
@@ -115,7 +116,76 @@ function init() {
   restoreDraft();
   renderAll();
   if (!tab.owner) showTabNotice('other');
+  else if (damagedData()) showDamaged();
   else setTimeout(() => $('#posSearch').focus(), 300);
+}
+
+// While the till still holds the demo catalogue, say so: demo sales and debts
+// must not be mistaken for (or mixed into) a real shop's figures.
+const DEMO_BAR_KEY = 'pharmacy3d.demoBarHidden';
+function renderDemoBar() {
+  const bar = $('#demoBar'); if (!bar) return;
+  let hidden = false; try { hidden = localStorage.getItem(DEMO_BAR_KEY) === '1'; } catch (_) { /* */ }
+  const show = isDemoData() && !accountsOn() && !hidden;
+  if (bar.hidden === !show && bar.dataset.lang === state.settings.lang) return;
+  bar.hidden = !show; bar.dataset.lang = state.settings.lang || 'en';
+  if (!show) return;
+  bar.innerHTML = `<span class="tb-ic">🧪</span><span class="tb-text"><b>${t('demoBarTitle')}</b><small>${t('demoBarText')}</small></span>
+    <button class="btn primary" data-start-real>${t('startReal')}</button><button class="icon-btn" data-hide-demo aria-label="${t('close')}" title="${t('close')}">✕</button>`;
+  $('[data-start-real]', bar).addEventListener('click', openStartReal);
+  $('[data-hide-demo]', bar).addEventListener('click', () => { try { localStorage.setItem(DEMO_BAR_KEY, '1'); } catch (_) { /* */ } renderDemoBar(); });
+}
+
+// Replaces the demo with an empty shop: no medicines, sales, customers or debts.
+// Shelves are kept so drugs can be placed straight away.
+async function openStartReal() {
+  if (blockedBySync() || !(await requirePharmacist('reasonReset'))) return;
+  const m = openModal({
+    title: t('startReal'),
+    body: `<p>${t('startRealBody')}</p><div class="field"><label for="startRealName">${t('shopName')}</label><input id="startRealName" value="${esc(state.settings.shopName || '')}" autocomplete="organization" /></div>`,
+    footer: `<button class="btn ghost" data-close>${t('cancel')}</button><button class="btn primary" data-ok>${t('startReal')}</button>`,
+  });
+  setTimeout(() => $('#startRealName', m.el)?.focus(), 50);
+  $('[data-ok]', m.el).addEventListener('click', () => {
+    startEmpty($('#startRealName', m.el).value.trim());
+    m.close(); clearSale(); applySettings(); translateStatic(); go('inventory');
+    toast(t('startRealDone'), 'ok', 6000);
+  });
+}
+
+// Restoring a backup or resetting replaces local data. On a till linked to a
+// shared pharmacy the next sync would then delete, on the server and for every
+// till, every record the backup does not have (newer sales included).
+function blockedBySync() {
+  if (!linkedShop()) return false;
+  openModal({ title: t('syncBlocksRestoreTitle'), body: `<p>${t('syncBlocksRestore')}</p>`, footer: `<button class="btn primary" data-close>${t('close')}</button>` });
+  return true;
+}
+
+// Saved data exists but could not be read. Saving is off until the person
+// chooses, so nothing they have is overwritten by the demo the app fell back to.
+function showDamaged() {
+  let decided = false;
+  const m = openModal({
+    title: t('damagedTitle'),
+    body: `<p>${t('damagedBody')}</p><p class="note">${t('damagedHint')}</p>`,
+    footer: `<button class="btn" data-dl>⬇ ${t('damagedDownload')}</button><span class="spacer"></span><button class="btn ghost" data-reload>${t('damagedReload')}</button><button class="btn danger" data-fresh>${t('damagedFresh')}</button>`,
+    onClose: () => { if (!decided) setTimeout(showDamaged, 300); },
+  });
+  $('[data-dl]', m.el).addEventListener('click', () => download(`pharmacy-damaged-${localDay()}.json`, damagedText()));
+  $('[data-reload]', m.el).addEventListener('click', () => { decided = true; location.reload(); });
+  $('[data-fresh]', m.el).addEventListener('click', async () => {
+    if (!(await confirmBox(t('damagedFreshConfirm'), t('damagedFresh')))) return;
+    decided = true;
+    try {
+      await acceptDamaged();
+      // A linked till must not compare the fresh start with what it last sent:
+      // that would delete the pharmacy's records on the server for every till.
+      if (linkedShop()) { if (syncConfig()) await connect('download'); else unlinkLocal(); }
+      toast(t('saved'), 'ok');
+    } catch (e) { toast(t('saveFailed'), 'error', 8000); decided = false; return; }
+    m.close(); renderAll();
+  });
 }
 
 // ---------- 3D pharmacy, loaded on first use ----------
@@ -277,7 +347,9 @@ function renderView() {
     const n = state.drugs.filter((d) => !(d.price > 0)).length; $('#pricesBadge').textContent = n || '';
     // "Reset demo" only makes sense while the catalogue is still the demo one.
     $('#resetBtn').hidden = !isDemoData() || accountsOn(); // with accounts it would upload demo data
+    $('#startRealBtn').hidden = !isDemoData() || accountsOn();
   }
+  renderDemoBar();
   if (ui.phOpen) { renderLegend(); if (scan.active) renderScanPanel(); }
   if (ui.view === 'inventory') renderInventory(detailActions());
   if (ui.view === 'customers') renderCustomers(detailActions());
@@ -632,7 +704,8 @@ function openSettings() {
         <button class="btn sm ghost" data-logo-clear ${state.settings.shopLogo ? '' : 'hidden'}>${t('removeLogo')}</button>
         <label class="toggle"><input type="checkbox" data-receipt-both ${state.settings.receiptBoth !== false ? 'checked' : ''}/> ${t('receiptBoth')}</label>
         <button class="btn sm ghost" data-receipt-preview>${t('previewReceipt')}</button></div></div>
-    <div class="set-section"><label class="toggle"><input type="checkbox" data-cashier ${state.settings.cashier ? 'checked' : ''}/> ${t('cashierMode')}</label></div>
+    <div class="set-section"><label class="toggle"><input type="checkbox" data-cashier ${state.settings.cashier ? 'checked' : ''}/> ${t('cashierMode')}</label>
+      <label class="toggle"><input type="checkbox" data-hide-fin ${state.settings.hideTillFin ? 'checked' : ''}/> ${t('hideTillFin')}</label></div>
     ${syncSection()}
     <div class="set-section"><h4>${t('backupFolder')}</h4><p class="note" style="margin:0 0 8px">${t('backupFolderHint')}</p><div data-folder class="folder-row"></div></div>
     <div class="set-section"><h4>${t('backups')}</h4><p class="note" style="margin:0 0 8px">${t('backupHint')}</p><div data-backups class="list" style="padding:0"></div>
@@ -694,6 +767,7 @@ function openSettings() {
   m.body.querySelector('[data-staff-mgr]')?.addEventListener('click', () => { m.close(); openStaffManager(); });
   bindSyncSection(m.body, () => { m.close(); openSettings(); });
   m.body.querySelector('[data-cashier]').addEventListener('change', (e) => { setSetting('cashier', e.target.checked); applySettings(); });
+  m.body.querySelector('[data-hide-fin]').addEventListener('change', (e) => { setSetting('hideTillFin', e.target.checked); applySettings(); });
   // Backup folder (USB drive / cloud folder): where it is, when it was last written.
   const drawFolder = async () => {
     const box = m.body.querySelector('[data-folder]');
@@ -726,7 +800,7 @@ function openSettings() {
     if (e.target.closest('[data-backup-dl]')) { download(`pharmacy-backup-${localDay()}.json`, exportJSON()); noteOffsite('download'); drawFolder(); }
     const dl = e.target.closest('[data-dl-day]'); if (dl) { const data = await getBackup(dl.dataset.dlDay); download(`pharmacy-backup-${dl.dataset.dlDay}.json`, JSON.stringify(data)); }
     const rs = e.target.closest('[data-restore-day]');
-    if (rs && await requirePharmacist('reasonRestore') && await confirmBox(t('confirmRestore'), t('restoreThis'))) { await restoreBackup(rs.dataset.restoreDay); clearSale(); applySettings(); translateStatic(); toast(t('restored'), 'ok'); }
+    if (rs && !blockedBySync() && await requirePharmacist('reasonRestore') && await confirmBox(t('confirmRestore'), t('restoreThis'))) { await restoreBackup(rs.dataset.restoreDay); clearSale(); applySettings(); translateStatic(); toast(t('restored'), 'ok'); }
   });
   m.body.querySelector('[data-expiry]').addEventListener('change', (e) => {
     const v = Math.max(7, Math.min(365, Math.round(Number(e.target.value) || 60)));
@@ -742,7 +816,7 @@ function resultRow(d, i, sel) {
     <div class="r-main"><div class="r-name">${esc(drugName(d))} ${d.rx ? `<span class="pill rx">Rx</span>` : ''}</div>
       <div class="r-sub">${esc(d.generic || '')} · ${esc(locLabel(d.loc))} · ${d.qty} ${t('units')}</div></div>
     ${s !== 'ok' ? statusPill(d) : ''}
-    <div class="r-price">${money(d.price)}<small>${t('cost')} ${money(d.cost)}</small></div>
+    <div class="r-price">${money(d.price)}<small class="fin till">${t('cost')} ${money(d.cost)}</small></div>
     <button class="icon-btn r-locate" data-locate-id="${d.id}" title="${t('findOnShelf')}"><svg viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg></button>
   </div>`;
 }
@@ -941,7 +1015,7 @@ function renderCart(flashId) {
       return `<div class="cart-item ${c.id === flashId ? 'flash' : ''}" data-id="${c.id}">
         <span class="bar" style="background:${d.color}"></span>
         <div><div class="ci-name">${esc(drugName(d))} ${d.rx ? '<span class="pill rx">Rx</span>' : ''} ${exp <= 60 ? `<span class="pill expiring">${exp} ${t('days')}</span>` : ''}</div>
-          <div class="ci-meta">${money(d.price)} ${t('each')} · ${t('cost')} ${money(d.cost)} · <b>+${money((d.price - d.cost) * c.qty)}</b></div>
+          <div class="ci-meta">${money(d.price)} ${t('each')}<span class="fin till"> · ${t('cost')} ${money(d.cost)} · <b>+${money((d.price - d.cost) * c.qty)}</b></span></div>
           <div class="ci-meta">📍 ${esc(locLabel(d.loc))} · ${d.qty - c.qty} ${t('units')} ↓</div></div>
         <div class="ci-right"><div class="ci-total">${money(d.price * c.qty)}</div>
           <div class="stepper"><button data-dec>−</button><span>${c.qty}</span><button data-inc>+</button></div></div>
@@ -1077,7 +1151,21 @@ async function runCheckout() {
   }
   clearSale();
   renderCart();
-  showReceipt(sale);
+  if (await savedOk()) showReceipt(sale); else showUnsaved(sale);
+}
+
+// The sale is in memory but could not be written to this device. Say so plainly
+// instead of showing a receipt for a sale that a reload would lose.
+function showUnsaved(sale) {
+  beep(false);
+  const m = openModal({
+    title: t('saleNotSavedTitle'),
+    body: `<p>${t('saleNotSaved')}</p><p class="note">${money(sale.total)} · ${sale.items.map((i) => `${i.qty}× ${esc(i.name)}`).join(' · ')}</p>`,
+    footer: `<button class="btn ghost" data-close>${t('close')}</button><span class="spacer"></span><button class="btn primary" data-retry>${t('trySaveAgain')}</button>`,
+  });
+  $('[data-retry]', m.el).addEventListener('click', async () => {
+    if (await retrySave()) { m.close(); showReceipt(sale); } else toast(t('saveFailed'), 'error', 8000);
+  });
 }
 
 // Records who prescribed the Rx drugs before the sale goes through.
@@ -1110,7 +1198,7 @@ const receiptHTML = (sale) => buildReceipt(sale, state.settings.lang || 'en');
 function showReceipt(sale) {
   const body = `<div class="success-tick"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
     ${receiptHTML(sale)}
-    <div class="kv" style="grid-template-columns:1fr 1fr"><div><small>${t('cost')}</small><b>${money(sale.cost)}</b></div><div><small>${t('profit')}</small><b style="color:var(--ok)">${money(sale.profit)}</b></div></div>`;
+    <div class="kv fin till" style="grid-template-columns:1fr 1fr"><div><small>${t('cost')}</small><b>${money(sale.cost)}</b></div><div><small>${t('profit')}</small><b style="color:var(--ok)">${money(sale.profit)}</b></div></div>`;
   const ret = isCashier() ? '' : `<button class="btn ghost" data-ret>${t('returnItems')}</button>`;
   const m = openModal({ title: t('saleDone'), body, footer: `${ret}<span class="spacer"></span><button class="btn ghost" data-print>${t('print')}</button><button class="btn primary" data-close>${t('newSale')}</button>`, onClose: () => setTimeout(() => $('#posSearch').focus(), 50) });
   $('[data-print]', m.el).addEventListener('click', () => { $('#printArea').innerHTML = receiptHTML(sale); window.print(); });
@@ -1128,7 +1216,7 @@ function drugCard(d, i) {
   return `<div class="drug-card ${s === 'out' ? 'is-out' : ''}" data-id="${d.id}" style="--c:${d.color};animation-delay:${Math.min(i, 20) * 18}ms">
     <div class="dc-top">${d.photo ? `<img class="dc-photo" src="${esc(d.photo)}" alt="" loading="lazy">` : ''}<div class="dc-name">${esc(drugName(d))}</div>${statusPill(d)}</div>
     <div class="dc-gen">${esc(d.generic || '')}${d.rx ? ' · Rx' : ''}${d.fridge ? ' · ❄' : ''}</div>
-    <div class="dc-prices"><span class="p">${money(d.price)}</span><span class="c">${t('cost')} ${money(d.cost)}</span><span class="m">${margin}%</span></div>
+    <div class="dc-prices"><span class="p">${money(d.price)}</span><span class="c fin till">${t('cost')} ${money(d.cost)}</span><span class="m fin till">${margin}%</span></div>
     <div class="dc-foot"><span class="pill loc">${esc(locLabel(d.loc))}</span><span style="color:var(--muted);font-size:12px">${d.qty} ${t('units')}</span>
       <span class="acts">
         <button class="icon-btn" data-locate title="${t('locate')}" aria-label="${t('locate')}: ${esc(drugName(d))}"><svg viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg></button>
@@ -1190,12 +1278,12 @@ function renderStock() {
   if (!avail) {
     const sales = [...today.sales].reverse();
     const locale = isAr() ? 'ar-IQ' : 'en-GB';
-    $('#soldList').innerHTML = `<div class="sold-summary"><div><small>${t('revenue')}</small><b>${money(today.revenue)}</b></div><div><small>${t('cost')}</small><b>${money(today.cost)}</b></div><div><small>${t('profit')}</small><b style="color:var(--ok)">${money(today.profit)}</b></div></div>`
+    $('#soldList').innerHTML = `<div class="sold-summary"><div><small>${t('revenue')}</small><b>${money(today.revenue)}</b></div><div class="fin till"><small>${t('cost')}</small><b>${money(today.cost)}</b></div><div class="fin till"><small>${t('profit')}</small><b style="color:var(--ok)">${money(today.profit)}</b></div></div>`
       + `<div class="find-sale"><input id="findSaleInput" placeholder="${t('findSale')}" /><button class="btn sm" id="findSaleBtn">${t('returnItems')}</button></div>`
       + (sales.map((s, i) => { const refund = s.type === 'refund'; const cust = s.customerId && getCustomer(s.customerId);
         return `<div class="sale-row ${refund ? 'is-refund' : ''}" style="animation-delay:${i * 30}ms"><div class="sr-top"><span class="pill loc">${new Date(s.at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</span><span style="color:var(--muted);font-size:12px">#${s.id}</span>${refund ? `<span class="pill out">${t('refund')}</span>` : ''}${s.rx ? `<span class="rx-tag">Rx · ${esc(s.rx.doctor)}</span>` : ''}${cust ? `<span class="pill fridge">👤 ${esc(cust.name)}</span>` : ''}<b>${money(s.total)}</b></div>
         <div class="sr-items">${s.items.map((it) => `${Math.abs(it.qty)}× ${esc(drugName(getDrug(it.id) || it))}`).join(' · ')}${s.credit ? ` · <span class="rx-tag">${t('onAccount')} ${money(s.credit)}</span>` : ''}</div>
-        <div class="sr-foot"><span class="sr-profit" style="${refund ? 'color:var(--danger)' : ''}">${t('profit')} ${refund ? '' : '+'}${money(s.profit)}</span>${refund || isCashier() ? '' : `<button class="btn sm ghost" data-return-sale="${s.id}">↩ ${t('returnItems')}</button>`}</div></div>`; }).join('') || `<div class="empty-note">${t('noSalesToday')}</div>`);
+        <div class="sr-foot"><span class="sr-profit fin till" style="${refund ? 'color:var(--danger)' : ''}">${t('profit')} ${refund ? '' : '+'}${money(s.profit)}</span>${refund || isCashier() ? '' : `<button class="btn sm ghost" data-return-sale="${s.id}">↩ ${t('returnItems')}</button>`}</div></div>`; }).join('') || `<div class="empty-note">${t('noSalesToday')}</div>`);
   }
 }
 
@@ -1485,7 +1573,7 @@ function bindGlobal() {
   if (tab.owner) {
     // An expired trial is refused by the database; do not hammer it with retries.
     if (syncConfig() && !trialLeft()?.ended) startSync();
-    dailyBackup().then(offsiteBackupOnStart);
+    if (!damagedData()) dailyBackup().then(offsiteBackupOnStart);
   }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
   $('#importSheet').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) importSheetFile(f); e.target.value = ''; });
@@ -1494,12 +1582,14 @@ function bindGlobal() {
   $('#importFile').addEventListener('change', async (e) => {
     const f = e.target.files[0]; if (!f) return;
     if (!(await requirePharmacist('reasonRestore'))) { e.target.value = ''; return; }
+    if (blockedBySync()) return;
     try { importJSON(await f.text()); toast(t('saved'), 'ok'); } catch (err) { toast(String(err.message || err), 'error'); }
     e.target.value = '';
   });
   $('#userChip').addEventListener('click', () => signOut());
   $('#cashBtn').addEventListener('click', openCashCount);
-  $('#resetBtn').addEventListener('click', async () => { if (await requirePharmacist('reasonReset') && await confirmBox(t('confirmReset'), t('resetDemo'))) { clearSale(); resetDemo(); applySettings(); translateStatic(); } });
+  $('#startRealBtn').addEventListener('click', openStartReal);
+  $('#resetBtn').addEventListener('click', async () => { if (!blockedBySync() && await requirePharmacist('reasonReset') && await confirmBox(t('confirmReset'), t('resetDemo'))) { clearSale(); resetDemo(); applySettings(); translateStatic(); } });
   document.addEventListener('visibilitychange', () => { if (!scene) return; if (document.hidden) scene.stop(); else mountScene(); });
   // "Match this device" theme: follow the system switching between light and dark.
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => {

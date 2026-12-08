@@ -16,6 +16,13 @@ async function openTill(page) {
   await expect(page.locator('#drugGrid .drug-card').first()).toBeVisible({ timeout: 15000 });
 }
 const S = (page, fn, arg) => page.evaluate(async ([src, a]) => { const s = await import('/js/store.js'); return (0, eval)(src)(s, a); }, [fn.toString(), arg]);
+// After a reload the lock screen asks the last person for their PIN again: the
+// id kept in the tab is only a hint and no longer signs anyone in by itself.
+async function unlockAs(page, pin) {
+  await expect(page.locator('#lockScreen .lock-pin')).toBeVisible();
+  await page.keyboard.type(pin);
+  await expect(page.locator('#lockScreen')).toHaveCount(0);
+}
 const closeModals = async (page) => { while (await page.locator('.modal-wrap').count()) { await page.locator('.modal-wrap [data-close]').first().click(); await page.waitForTimeout(300); } };
 
 // Staff accounts as the app stores them: SHA-256 of "salt:pin".
@@ -26,7 +33,7 @@ async function addStaff(page) {
     const ph = { id: 'u-ph', name: 'Dr Pharma', role: 'pharmacist', salt: 'aa', pinHash: await h('aa', '1234'), pinLen: 4 };
     const ca = { id: 'u-ca', name: 'Cash Ier', role: 'cashier', salt: 'bb', pinHash: await h('bb', '0000'), pinLen: 4 };
     s.state.staff = [ph, ca]; s.emit('staff'); await s.saved();
-    sessionStorage.setItem('pharmacy3d.user', 'u-ca');   // signed in as the cashier
+    sessionStorage.setItem('pharmacy3d.user', 'u-ca');   // the cashier was working in this tab
     return true;
   });
 }
@@ -56,6 +63,7 @@ test('a cashier cannot open the price editor, and is told why', async ({ page })
   await openTill(page);
   await addStaff(page);
   await page.reload();
+  await unlockAs(page, '0000');
   await expect(page.locator('#drugGrid .drug-card').first()).toBeVisible();
   await expect(page.locator('#addDrugBtn')).toBeHidden();
   await expect(page.locator('#pricesBtn')).toBeHidden();
@@ -74,6 +82,7 @@ test('the PIN lockout survives a reload', async ({ page }) => {
   await openTill(page);
   await addStaff(page);
   await page.reload();
+  await unlockAs(page, '0000');
   await expect(page.locator('#drugGrid .drug-card').first()).toBeVisible();
   // five wrong pharmacist PINs through an approval prompt
   await page.locator('.nav-btn[data-view="inventory"]').click();
@@ -81,6 +90,7 @@ test('the PIN lockout survives a reload', async ({ page }) => {
   for (let i = 0; i < 5; i++) { await page.keyboard.type('9999'); await page.waitForTimeout(250); }
   await closeModals(page);
   await page.reload();
+  await unlockAs(page, '0000');
   await expect(page.locator('#drugGrid .drug-card').first()).toBeVisible();
   await page.locator('.nav-btn[data-view="inventory"]').click();
   await page.locator('#resetBtn').click();

@@ -6,7 +6,7 @@
 //    cloud-synced folder): the copy that lives somewhere else. Chrome and Edge only.
 // 3. A record of the last time a copy left this computer (folder or download),
 //    used to remind the pharmacy when there is none.
-import { snapshot, restoreSnapshot, localDay } from './store.js';
+import { snapshot, shareableSnapshot, restoreSnapshot, localDay } from './store.js';
 
 const DB = 'pharmacy3d-backups', STORE = 'snaps', META = 'meta', KEEP = 14, FOLDER_KEEP = 30;
 
@@ -110,7 +110,7 @@ export async function saveToFolder({ interactive = false, force = false } = {}) 
   const name = `pharmacy-backup-${today()}.json`;
   const file = await h.getFileHandle(name, { create: true });
   const w = await file.createWritable();
-  await w.write(new Blob([JSON.stringify(snapshot())], { type: 'application/json' }));
+  await w.write(new Blob([JSON.stringify(shareableSnapshot())], { type: 'application/json' }));
   await w.close();
   const at = new Date().toISOString();
   await setMeta('folderLast', { day: today(), at, name });
