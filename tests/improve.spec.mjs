@@ -188,3 +188,13 @@ test('a card sale is marked on the receipt and kept out of the cash drawer', asy
   await expect(page.locator('#quickCash [data-card]')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#paidInput')).toBeEnabled();
 });
+
+test('editing a stocked drug shows the Ministry price for the same brand and strength', async ({ page }) => {
+  await openTill(page);
+  await page.evaluate(async () => {
+    const s = await import('/js/store.js'), d = await import('/js/dialogs.js');
+    d.openDrugForm({ drug: s.state.drugs.find((x) => x.name === 'Glucophage 850mg') });
+  });
+  await expect(page.locator('[data-moh-price]')).toContainText('Ministry price');
+  await expect(page.locator('[data-moh-price]')).toContainText('850');
+});

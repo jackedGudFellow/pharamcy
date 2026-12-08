@@ -2,7 +2,7 @@
 import { requirePharmacist, isCashier } from './staff.js';
 import { loadMoh, searchMoh, ingredientOf, packForm } from './moh.js';
 import { state, dayStart, addDrug, updateDrug, removeDrug, byBarcode, alternatives, status, daysToExpiry, locLabel, unitById, receiveStock, getDrug, forecast, writeOff, getSupplier, isExpired } from './store.js';
-import { t, money, drugName, formName, FORM_KEYS, unitName, isAr } from './i18n.js';
+import { t, money, drugName, formName, FORM_KEYS, unitName, isAr, norm } from './i18n.js';
 import { openModal, esc, toast, confirmBox, $ } from './ui.js';
 import { load3D, loaded3D } from './lazy3d.js';
 
@@ -406,6 +406,13 @@ function bindMohLookup(body, f, d, markForm, refresh) {
     hint.textContent = `${t('mohPrice')}: ${money(r.price)} · ${r.pack} · ${r.company}`;
     close(); refresh(); f('generic').focus();
   };
+  // Editing a drug that is already on the shelves: show what the Ministry lists
+  // for the same brand and strength (with its pack size, which may differ).
+  if (d.name) loadMoh().then((all) => {
+    const m = /^(\S+).*?(\d+(?:\.\d+)?)/.exec(d.name), first = norm(d.name.split(/\s+/)[0]);
+    const r = all.find((x) => { const tr = norm(x.trade); return tr.startsWith(first) && (!m || new RegExp(`(^|\\D)${m[2]}(\\D|$)`).test(x.trade + ' ' + x.generic)); });
+    if (r && hint.hidden) { hint.hidden = false; hint.textContent = `${t('mohPrice')}: ${money(r.price)} · ${r.trade} · ${r.pack}`; }
+  }).catch(() => {});
   f('name').addEventListener('input', () => {
     clearTimeout(timer);
     const q = f('name').value;
