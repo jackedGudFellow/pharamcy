@@ -58,7 +58,7 @@ export function renderInventory(actions) {
         <td class="num ok-text fin">${d.price ? Math.round(((d.price - d.cost) / d.price) * 100) : 0}%</td>
         <td class="num">${esc(d.expiry || '—')}<br><small style="color:var(--muted)">${Number.isFinite(days) ? `${days} ${t('days')}` : ''}</small></td>
         <td>${statusPill(d)}</td>
-        <td><button class="icon-btn" data-locate="${d.id}" title="${t('locate')}"><svg viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg></button>${isCashier() ? '' : `<button class="icon-btn" data-edit="${d.id}" title="${t('edit')}"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>`}</td>
+        <td>${d.loc ? `<button class="icon-btn" data-walk-to="${d.id}" title="${t('walk')}" aria-label="${t('walk')}"><svg viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 3 3v3M9 12l1-4 4 1 2 3 3 1M10 8l-3 2v3"/></svg></button>` : ''}<button class="icon-btn" data-locate="${d.id}" title="${t('locate')}"><svg viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg></button>${isCashier() ? '' : `<button class="icon-btn" data-edit="${d.id}" title="${t('edit')}"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>`}</td>
       </tr>`;
     }).join('')}</tbody>`;
   if (!rows.length) $('#invTable').innerHTML += `<tbody><tr><td colspan="10" class="empty-note">${t('noResults')}</td></tr></tbody>`;
@@ -78,6 +78,7 @@ export function renderInventory(actions) {
       const th = e.target.closest('[data-sort]');
       if (th) { const k = th.dataset.sort; inv.dir = inv.sort === k ? -inv.dir : 1; inv.sort = k; renderInventory(actions); return; }
       const loc = e.target.closest('[data-locate]'); if (loc) return actions.onLocate(loc.dataset.locate);
+      const wk = e.target.closest('[data-walk-to]'); if (wk) return actions.onWalk?.(wk.dataset.walkTo);
       const ed = e.target.closest('[data-edit]'); if (ed) return actions.onEdit(ed.dataset.edit);
       const tr = e.target.closest('tr[data-id]'); if (tr) actions.onOpen(tr.dataset.id);
     });

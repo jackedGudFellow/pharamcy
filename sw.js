@@ -1,6 +1,6 @@
 // Offline support: cache the whole app so it opens and works without internet.
 // Data lives in the browser (IndexedDB), so sales keep working offline.
-const VERSION = 'p3d-round2-7';
+const VERSION = 'p3d-walk-1';
 const FILES = [
   './',
   './css/styles.css',

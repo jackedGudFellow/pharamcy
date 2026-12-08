@@ -265,7 +265,7 @@ function closePharmacy() {
   stopLayout(); stopFreeWalk(false);
   ui.phOpen = false;
   const ov = $('#view-pharmacy'); ov.classList.remove('open'); ov.setAttribute('aria-hidden', 'true');
-  hideTooltip(); scene?.clearFocus(); translateStatic(); $('#walkBtn').hidden = true; scene?.stopWalk?.();
+  hideTooltip(); scene?.clearFocus(); translateStatic(); $('#walkBtn').hidden = true; scene?.stopWalk?.(); hideGuide();
   setTimeout(() => { if (!ui.phOpen) { mountScene(); refreshShelfMini(); } }, 400);
   if (ui.view === 'sales') setTimeout(() => $('#posSearch').focus(), 50);
 }
@@ -390,6 +390,7 @@ function renderAlerts() {
 const detailActions = () => ({
   onAdd: (id) => { if (ui.view !== 'sales') go('sales'); addToCart(id); },
   onLocate: (id) => locate(id),
+  onWalk: (id) => walkMeThere(id),
   onOpen: (id) => openDetail(id),
   onEdit: (id) => { if (!cashierBlocked()) openDrugForm({ drug: getDrug(id) }); },
   onReturn: (sale) => { if (!cashierBlocked('pharmacistOnlyReturn')) openReturn(sale); },
@@ -412,11 +413,74 @@ const shelfActions = () => ({
   onOpen: (id) => openDetail(id),
   onAdd: (id) => { go('sales'); setTimeout(() => addToCart(id), 60); },
   onLocate: (id) => locate(id),
+  onWalk: (id) => walkMeThere(id),
   onShowSlot: (loc) => inPharmacy(() => scene?.focusSlot(loc, { path: false })),
   onShowUnit: (id) => { const u = unitById(id); inPharmacy(() => scene?.focusSlot({ unit: id, level: Math.floor((u.levels - 1) / 2), slot: Math.floor(u.slots / 2) }, { path: false })); },
   onWalkTo: (loc) => inPharmacy(() => scene?.walkTo(loc)),
   onVideo: () => openVideoLayout(),
 });
+
+// ---------- walk me there ----------
+// Opens the 3D pharmacy at the front door and walks, at eye height, along the
+// floor arrows to the drug's shelf, with turn-by-turn directions on screen.
+const guide = { id: null };
+function walkMeThere(id) {
+  const d = getDrug(id); if (!d) return;
+  if (!d.loc) { toast(`${drugName(d)}: ${t('location')} —`, 'warn'); if (!cashierBlocked()) openDrugForm({ drug: d }); return; }
+  stopFreeWalk(false);
+  $('#view-pharmacy').classList.remove('clean');
+  whenPharmacyReady(() => {
+    if (!scene) return;
+    $('#walkBtn').hidden = true; hideTooltip();
+    guide.id = d.id; ui.lastLocated = d.id;
+    $('#view-pharmacy').classList.add('guiding');
+    const u = unitById(d.loc.unit);
+    const hud = $('#guideHud');
+    hud.querySelector('[data-gh-name]').textContent = drugName(d);
+    hud.querySelector('[data-gh-where]').textContent = `${unitName(u)} · ${t('level')} ${d.loc.level + 1} · ${t('slot')} ${d.loc.slot + 1}`;
+    hud.classList.remove('arrived');
+    hud.hidden = false;
+    let lastStep = -1;
+    const route = scene.walkTo(d.loc, {
+      onProgress: ({ step, steps, left }) => {
+        hud.querySelector('[data-gh-left]').textContent = left > 0.05 ? `${Math.ceil(left)} ${t('metres')}` : '';
+        if (step !== lastStep) { lastStep = step; renderGuideSteps(steps, step, u, d); }
+      },
+      onArrive: () => {
+        hud.classList.add('arrived');
+        hud.querySelector('[data-gh-left]').textContent = '✓';
+        renderGuideButtons(true, d);
+        scene.focusDrug(d);
+      },
+    });
+    renderGuideSteps(route.steps, 0, u, d);
+    renderGuideButtons(false, d);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) scene.skipWalk();
+  });
+}
+function stepText(st, u, d) {
+  const m = `${Math.max(1, Math.round(st.metres || 0))} ${t('metres')}`;
+  if (st.turn === 'start') return st.metres < 2 ? t('wkStart') : `${t('wkStart')} · ${m}`;
+  if (st.turn === 'left') return `↰ ${t('wkLeft')} · ${m}`;
+  if (st.turn === 'right') return `↱ ${t('wkRight')} · ${m}`;
+  if (st.turn === 'straight') return `↑ ${t('wkStraight')} · ${m}`;
+  const side = { left: t('wkOnLeft'), right: t('wkOnRight'), ahead: t('wkAhead') }[st.side];
+  return `📍 ${side}: ${unitName(u)} · ${t('level')} ${d.loc.level + 1} · ${t('slot')} ${d.loc.slot + 1}`;
+}
+function renderGuideSteps(steps, current, u, d) {
+  $('#guideHud [data-gh-steps]').innerHTML = steps.map((st, i) =>
+    `<li class="${i < current ? 'done' : i === current ? 'now' : ''}" ${i === current ? 'aria-current="step"' : ''}>${esc(stepText(st, u, d))}</li>`).join('');
+}
+function renderGuideButtons(arrived, d) {
+  $('#guideHud [data-gh-btns]').innerHTML = arrived
+    ? `${d.qty > 0 ? `<button type="button" class="btn sm primary" data-gh="add">＋ ${t('addToSale')}</button>` : ''}<button type="button" class="btn sm" data-gh="again">↻ ${t('wkAgain')}</button><button type="button" class="btn sm ghost" data-gh="close">${t('close')}</button>`
+    : `<button type="button" class="btn sm primary" data-gh="skip">⏭ ${t('wkSkip')}</button><button type="button" class="btn sm ghost" data-gh="stop">✕ ${t('wkStop')}</button>`;
+}
+function hideGuide() {
+  guide.id = null;
+  const hud = $('#guideHud'); if (hud) hud.hidden = true;
+  $('#view-pharmacy').classList.remove('guiding');
+}
 
 // ---------- walk-in mode ----------
 function startFreeWalk(nearUnit) {
@@ -1615,7 +1679,7 @@ function bindGlobal() {
   window.addEventListener('keydown', (e) => {
     if (!tab.owner) return; // read-only tab: the notice covers the page
     const typing = /input|textarea|select/i.test(e.target.tagName);
-    if (e.key === 'Escape') { if (closeTopModal()) return; if (scene?.walking) return stopFreeWalk(); if (scan.active) return stopScan(); if (ui.phOpen) return closePharmacy(); hideTooltip(); }
+    if (e.key === 'Escape') { if (closeTopModal()) return; if (scene?.walking) return stopFreeWalk(); if (guide.id && !$('#guideHud').hidden) { scene?.stopWalk(); hideGuide(); return; } if (scan.active) return stopScan(); if (ui.phOpen) return closePharmacy(); hideTooltip(); }
     if (scene?.walking) return; // movement keys belong to the walk
     if (ui.view === 'shelves' && !ui.phOpen && !typing && !hasModal() && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault(); stepShelf((e.key === 'ArrowRight') !== isAr() ? 1 : -1, shelfActions()); return;
@@ -1639,7 +1703,16 @@ function bindGlobal() {
   $('#pricesBtn').addEventListener('click', () => openPricing());
   $('#labelsBtn').addEventListener('click', () => openLabels(state.drugs.filter((d) => ['low', 'out'].includes(status(d))).map((d) => d.id)));
   bindLayoutEditor({ scene: () => scene, isOpen: () => ui.phOpen, stopScan: () => scan.active && stopScan() });
-  $('#walkBtn').addEventListener('click', () => { if (ui.lastLocated) startWalk(scene, getDrug(ui.lastLocated)); });
+  $('#walkBtn').addEventListener('click', () => { if (ui.lastLocated) walkMeThere(ui.lastLocated); });
+  $('#guideHud').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-gh]'); if (!b) return;
+    const id = guide.id;
+    if (b.dataset.gh === 'skip') scene?.skipWalk();
+    else if (b.dataset.gh === 'stop') { scene?.stopWalk(); hideGuide(); scene?.clearFocus(); }
+    else if (b.dataset.gh === 'again') walkMeThere(id);
+    else if (b.dataset.gh === 'add') { hideGuide(); closePharmacy(); go('sales'); setTimeout(() => addToCart(id), 60); }
+    else if (b.dataset.gh === 'close') hideGuide();
+  });
   // Online / offline indicator. Data is always kept on this device.
   bindSyncChip($('#netChip'));
   if (tab.owner) {

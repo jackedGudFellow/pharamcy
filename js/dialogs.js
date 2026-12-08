@@ -319,6 +319,7 @@ export function openDrugDetail(drug, actions = {}) {
             <div class="grow"><b>${esc(drugName(a))}</b><div style="color:var(--muted);font-size:12px">${a.qty} ${t('units')} · ${esc(locLabel(a.loc))}</div></div><b>${money(a.price)}</b></div>`).join('') : `<div style="color:var(--muted);font-size:13px">${t('noAlternatives')}</div>`}</div>
         <div class="detail-actions">
           ${drug.qty > 0 && actions.onAdd ? `<button class="btn primary" data-act="add">＋ ${t('addToSale')}</button>` : ''}
+          ${drug.loc && actions.onWalk ? `<button class="btn" data-act="walk">🚶 ${t('walk')}</button>` : ''}
           <button class="btn" data-act="locate">📍 ${t('locate')}</button>
           ${isCashier() ? '' : `<button class="btn" data-act="receive">📦 ${t('receiveStock')}</button>`}
           <button class="btn ghost" data-act="label">🏷 ${t('labels')}</button>
@@ -333,6 +334,7 @@ export function openDrugDetail(drug, actions = {}) {
   body.querySelectorAll('[data-alt]').forEach((el) => el.addEventListener('click', () => { m.close(); actions.onOpen?.(el.dataset.alt); }));
   body.querySelector('[data-act="add"]')?.addEventListener('click', () => { actions.onAdd(drug.id); m.close(); });
   body.querySelector('[data-act="locate"]').addEventListener('click', () => { m.close(); actions.onLocate?.(drug.id); });
+  body.querySelector('[data-act="walk"]')?.addEventListener('click', () => { m.close(); actions.onWalk(drug.id); });
   body.querySelector('[data-act="edit"]')?.addEventListener('click', () => { m.close(); openDrugForm({ drug }); });
   body.querySelector('[data-act="label"]').addEventListener('click', () => { m.close(); actions.onLabel?.(drug.id); });
   body.querySelectorAll('[data-wo]').forEach((btn) => btn.addEventListener('click', () => { m.close(); openWriteOff(drug, btn.dataset.wo, () => openDrugDetail(getDrug(drug.id), actions)); }));
