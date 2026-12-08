@@ -1140,4 +1140,88 @@ html.hide-till-fin .fin.till { display: none !important; }
 
 /* Card payment chip at the till */
 .quick-cash .card-chip { margin-inline-start: auto; }
-.quick-cash .card-chip.on { background: var(--primary); color: #fff; border-color: transparent; }
+.quick-cash .card-chip.on { background: var(--accent); color: #fff; border-color: transparent; }
+
+/* "Walk me there": the generic .btn rule (position: relative) comes later in
+   this file and used to win, which put these buttons above the top of the
+   screen. */
+.btn.walk-btn { position: absolute; }
+.btn.walk-exit { position: absolute; }
+.guide-hud { background: color-mix(in srgb, var(--surface) 94%, transparent); box-shadow: 0 12px 34px rgba(0,0,0,.16); position: absolute; z-index: 13; top: 84px; inset-inline-start: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 24px));
+  border-radius: 18px; padding: 12px 14px; display: grid; gap: 8px; }
+[dir="rtl"] .guide-hud { transform: translateX(50%); }
+.guide-hud[hidden] { display: none; }
+.guide-hud .gh-top { display: flex; align-items: center; gap: 10px; }
+.guide-hud .gh-ico { font-size: 22px; }
+.guide-hud .gh-what { flex: 1; min-width: 0; display: grid; }
+.guide-hud .gh-what b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.guide-hud .gh-what small { color: var(--muted); font-size: 12px; }
+.guide-hud .gh-left { font-weight: 800; font-size: 18px; font-variant-numeric: tabular-nums; }
+.guide-hud.arrived .gh-left { color: var(--ok); }
+.guide-hud .gh-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; font-size: 13px; }
+.guide-hud .gh-steps li { padding: 4px 8px; border-radius: 8px; color: var(--text); }
+.guide-hud .gh-steps li.done { opacity: .55; text-decoration: line-through; }
+.guide-hud .gh-steps li.now { background: var(--accent); color: #fff; font-weight: 700; }
+.guide-hud.arrived .gh-steps li.now { background: var(--ok); }
+.guide-hud .gh-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.ph-overlay.guiding .ph-legend, .ph-overlay.guiding .ph-hint, .ph-overlay.guiding .walk-btn { display: none; }
+@media (max-width: 760px) {
+  .guide-hud { top: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .guide-hud .gh-steps li:not(.now) { display: none; }
+}
+@media (max-width: 760px) {
+  /* While walking someone to a drug, messages go to the top so they never cover the directions. */
+  html:has(#view-pharmacy.guiding:not([aria-hidden="true"])) .toasts { bottom: auto; top: calc(10px + env(safe-area-inset-top, 0px)); }
+}
+
+@media (max-width: 760px) {
+  /* Inventory: the walk / locate / edit buttons stay at the edge of the card
+     while the wide table scrolls under them. */
+  #invTable tr > :last-child { position: sticky; inset-inline-end: 0; background: var(--surface); box-shadow: -8px 0 12px -8px rgba(0,0,0,.18); z-index: 1; white-space: nowrap; }
+  #invTable tr > :last-child > * { display: inline-flex; vertical-align: middle; }
+  #invTable td, #invTable th { padding: 8px 6px; }
+  #invTable td:first-child { white-space: normal; min-width: 120px; }
+  #invTable tr > :last-child .icon-btn { width: 36px; height: 36px; }
+  #invTable .stockbar { width: 40px; min-width: 0; }
+  #invTable td:nth-child(6) { white-space: normal; min-width: 58px; }
+  #invTable td:first-child { min-width: 104px; }
+  /* Name, stock, price and the buttons; barcode, place, cost, margin, expiry and
+     status are in the drug's detail window (tap the row). */
+  #invTable tr > :is(:nth-child(2), :nth-child(3), :nth-child(5), :nth-child(7), :nth-child(8), :nth-child(9)) { display: none; }
+}
+
+/* Build from photos */
+.pb-tips { margin: 10px 0 16px; padding-inline-start: 0; list-style: none; display: grid; gap: 6px; color: var(--muted); font-size: 13.5px; }
+.pb-pick { cursor: pointer; }
+.pb-progress { display: grid; gap: 10px; min-width: min(420px, 80vw); }
+.pb-bar { height: 8px; border-radius: 9px; background: var(--surface-2); overflow: hidden; }
+.pb-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.pb-progress small { color: var(--muted); }
+.pbr-sum { margin: 0 0 12px; }
+.pb-unit { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 12px 16px; padding: 14px 0; border-top: 1px solid var(--line); }
+.pb-pic { position: relative; align-self: start; border-radius: 12px; overflow: hidden; background: var(--surface-2); }
+.pb-pic img { display: block; width: 100%; height: auto; }
+.pb-band { position: absolute; inset-inline: 0; border-top: 2px solid rgba(34,211,238,.9); border-bottom: 2px solid rgba(34,211,238,.9); background: rgba(34,211,238,.06); pointer-events: none; }
+.pb-mark { position: absolute; border: 2px solid #f59e0b; border-radius: 3px; background: rgba(245,158,11,.15); pointer-events: none; }
+.pb-file { position: absolute; inset-inline-start: 6px; bottom: 6px; background: rgba(0,0,0,.6); color: #fff; padding: 2px 8px; border-radius: 99px; font-size: 11px; max-width: 90%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb-form .pb-row { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; }
+.pb-items { grid-column: 1 / -1; display: grid; gap: 6px; max-height: 340px; overflow-y: auto; }
+.pb-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 10px; background: var(--surface-2); }
+.pb-item.off { opacity: .5; }
+.pb-item .grow { flex: 1; min-width: 0; display: grid; }
+.pb-item b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb-crop { width: 44px; height: 32px; object-fit: cover; border-radius: 6px; background: var(--surface); flex: none; }
+.pb-tag { font-size: 11px; }
+.pb-tag.own { color: var(--ok); }
+.pb-tag.new { color: var(--warn); }
+.pb-pos { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
+.pb-pos select { padding: 4px 6px; border-radius: 8px; }
+.pb-none { color: var(--muted); font-size: 13px; margin: 0; }
+.pb-mode { border: 0; padding: 12px 0 0; margin: 0; border-top: 1px solid var(--line); display: grid; gap: 6px; }
+.pb-mode legend { font-weight: 700; padding: 0; margin-bottom: 4px; }
+.pb-warn { color: var(--warn); }
+@media (max-width: 760px) {
+  .pb-unit { grid-template-columns: 1fr; }
+  .pb-item { flex-wrap: wrap; }
+  .pb-item .grow { flex-basis: calc(100% - 90px); }
+}

@@ -198,3 +198,22 @@ test('editing a stocked drug shows the Ministry price for the same brand and str
   await expect(page.locator('[data-moh-price]')).toContainText('Ministry price');
   await expect(page.locator('[data-moh-price]')).toContainText('850');
 });
+
+test('refunding a card sale goes back to the card, not out of the drawer', async ({ page }) => {
+  await openTill(page);
+  const r = await S(page, (s) => {
+    const since = new Date(Date.now() - 3600e3);
+    const d = s.state.drugs.find((x) => x.name === 'Panadol 500mg');
+    const before = s.cashSince(since);
+    const sale = s.checkout([{ id: d.id, qty: 2 }], 0, { method: 'card' });
+    const mid = s.cashSince(since);
+    const refund = s.refundSale(sale.id, [{ id: d.id, qty: 1 }], 'test');
+    const after = s.cashSince(since);
+    return { before, mid, after, refundMethod: refund.method, price: d.price };
+  });
+  expect(r.refundMethod).toBe('card');
+  expect(r.after.refunds).toBe(r.before.refunds);               // nothing paid out of the drawer
+  expect(r.after.sales).toBe(r.before.sales);
+  expect(r.mid.card - r.before.card).toBe(r.price * 2);
+  expect(r.after.card - r.before.card).toBe(r.price);
+});

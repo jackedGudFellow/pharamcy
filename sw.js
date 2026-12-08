@@ -1,6 +1,6 @@
 // Offline support: cache the whole app so it opens and works without internet.
 // Data lives in the browser (IndexedDB), so sales keep working offline.
-const VERSION = 'p3d-round2-7';
+const VERSION = 'p3d-photos-1';
 const FILES = [
   './',
   './css/styles.css',
@@ -62,6 +62,8 @@ const FILES = [
   './js/dash2.js',
   './js/dialogs.js',
   './js/moh.js',
+  './js/photo-scan.js',
+  './js/photo-build.js',
   './js/boot.js',
   './js/gs1.js',
   './js/i18n.js',

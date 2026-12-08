@@ -284,3 +284,16 @@
   .invoice-filter { width: 100%; }
   .invoice-filter select { width: 100%; }
 }
+
+@media (max-width: 760px) {
+  /* Invoice lines: one small card per line instead of a 9-column table that
+     put quantity, cost, batch, expiry and price off the side of the screen. */
+  .invoice-edit-table thead { display: none; }
+  .invoice-table.invoice-edit-table, .invoice-edit-table tbody { display: block; width: 100%; min-width: 0; }
+  .invoice-edit-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; padding: 10px 10px 12px; border-bottom: 1px solid var(--line); position: relative; }
+  .invoice-table.invoice-edit-table td { display: block; padding: 0; border: 0; min-width: 0; }
+  .invoice-edit-table td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+  .invoice-table.invoice-edit-table td.invoice-match-cell, .invoice-table.invoice-edit-table td:has(> [data-f="name"]) { grid-column: 1 / -1; padding-inline-end: 40px; }
+  .invoice-edit-table input, .invoice-edit-table select, .invoice-edit-table [data-f="name"], .invoice-match-cell { width: 100%; min-width: 0; }
+  .invoice-edit-table .invoice-remove-cell { position: absolute; top: 8px; inset-inline-end: 6px; }
+}

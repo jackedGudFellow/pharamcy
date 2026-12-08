@@ -147,7 +147,7 @@ export function openDrugForm(opts = {}) {
         <div class="field full"><label>${t('barcode')}</label><div class="inline"><input name="barcode" inputmode="numeric" value="${esc(d.barcode)}" /><button type="button" class="icon-btn" data-cam title="${t('camera')}"><svg viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg></button></div></div>
         <div class="field full"><label>${t('otherBarcodes')}</label><input name="barcodes" value="${esc((Array.isArray(d.barcodes) ? d.barcodes : []).join(', '))}" placeholder="${t('otherBarcodesHint')}" /></div>
         <div class="field full"><label>${t('form')}</label><div class="form-forms">${FORM_KEYS.map((f) => `<button type="button" data-form="${f}" class="${d.form === f ? 'on' : ''}">${esc(formName(f))}</button>`).join('')}</div></div>
-        <div class="field full"><label>${t('color')}</label><div class="colors">${PALETTE.map((c) => `<button type="button" data-color="${c}" style="background:${c}" class="${d.color === c ? 'on' : ''}"></button>`).join('')}<input type="color" name="color" value="${esc(d.color)}" /></div></div>
+        <div class="field full"><label>${t('color')}</label><div class="colors">${PALETTE.map((c) => `<button type="button" data-color="${c}" style="background:${c}" class="${d.color === c ? 'on' : ''}" aria-label="${t('color')} ${c}" aria-pressed="${d.color === c}"></button>`).join('')}<input type="color" name="color" value="${esc(d.color)}" /></div></div>
         <div class="field full"><label>${t('photo')}</label>
           <div class="photo-row"><div class="photo-thumb" data-thumb>${d.photo ? `<img src="${d.photo}" alt="">` : '📷'}</div>
             <div><label class="btn sm"><input type="file" accept="image/*" capture="environment" data-photo hidden />${t('photo').split(' (')[0]}</label>
@@ -224,7 +224,7 @@ export function openDrugForm(opts = {}) {
     d.form = b.dataset.form; body.querySelectorAll('[data-form]').forEach((x) => x.classList.toggle('on', x === b)); refresh();
   }));
   body.querySelectorAll('[data-color]').forEach((b) => b.addEventListener('click', () => {
-    f('color').value = b.dataset.color; body.querySelectorAll('[data-color]').forEach((x) => x.classList.toggle('on', x === b)); refresh();
+    f('color').value = b.dataset.color; body.querySelectorAll('[data-color]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }); refresh();
   }));
   body.querySelector('[data-photo]').addEventListener('change', async (e) => {
     const file = e.target.files[0]; if (!file) return;
@@ -319,6 +319,7 @@ export function openDrugDetail(drug, actions = {}) {
             <div class="grow"><b>${esc(drugName(a))}</b><div style="color:var(--muted);font-size:12px">${a.qty} ${t('units')} · ${esc(locLabel(a.loc))}</div></div><b>${money(a.price)}</b></div>`).join('') : `<div style="color:var(--muted);font-size:13px">${t('noAlternatives')}</div>`}</div>
         <div class="detail-actions">
           ${drug.qty > 0 && actions.onAdd ? `<button class="btn primary" data-act="add">＋ ${t('addToSale')}</button>` : ''}
+          ${drug.loc && actions.onWalk ? `<button class="btn" data-act="walk">🚶 ${t('walk')}</button>` : ''}
           <button class="btn" data-act="locate">📍 ${t('locate')}</button>
           ${isCashier() ? '' : `<button class="btn" data-act="receive">📦 ${t('receiveStock')}</button>`}
           <button class="btn ghost" data-act="label">🏷 ${t('labels')}</button>
@@ -333,6 +334,7 @@ export function openDrugDetail(drug, actions = {}) {
   body.querySelectorAll('[data-alt]').forEach((el) => el.addEventListener('click', () => { m.close(); actions.onOpen?.(el.dataset.alt); }));
   body.querySelector('[data-act="add"]')?.addEventListener('click', () => { actions.onAdd(drug.id); m.close(); });
   body.querySelector('[data-act="locate"]').addEventListener('click', () => { m.close(); actions.onLocate?.(drug.id); });
+  body.querySelector('[data-act="walk"]')?.addEventListener('click', () => { m.close(); actions.onWalk(drug.id); });
   body.querySelector('[data-act="edit"]')?.addEventListener('click', () => { m.close(); openDrugForm({ drug }); });
   body.querySelector('[data-act="label"]').addEventListener('click', () => { m.close(); actions.onLabel?.(drug.id); });
   body.querySelectorAll('[data-wo]').forEach((btn) => btn.addEventListener('click', () => { m.close(); openWriteOff(drug, btn.dataset.wo, () => openDrugDetail(getDrug(drug.id), actions)); }));

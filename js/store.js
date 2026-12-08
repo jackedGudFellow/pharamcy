@@ -589,7 +589,7 @@ export function refundSale(saleId, lines, reason = '') {
   const rounding = Math.max(0, -total - limit);
   if (rounding) total += rounding; // never pay back more than was paid for the sale
   const cost = items.reduce((s, i) => s + i.cost * i.qty, 0);
-  const refund = { id: uid('R').toUpperCase(), type: 'refund', refundOf: saleId, at: new Date().toISOString(), items, total, cost, profit: total - cost, discount: 0, reason, by: who(), till: tillId(), ...(rounding ? { rounding } : {}) };
+  const refund = { id: uid('R').toUpperCase(), type: 'refund', refundOf: saleId, at: new Date().toISOString(), items, total, cost, profit: total - cost, discount: 0, reason, by: who(), till: tillId(), ...(rounding ? { rounding } : {}), ...(sale.method === 'card' ? { method: 'card' } : {}) };
   if (sale.customerId) {
     refund.customerId = sale.customerId;
     const owed = refundToAccount(sale, -total);
@@ -1134,7 +1134,8 @@ export function cashSince(from) {
   let sales = 0, refunds = 0, payments = 0, card = 0;
   for (const s of state.sales) {
     if (new Date(s.at) < from || !mine(s)) continue;
-    if (s.type === 'refund') refunds += -s.total - (s.creditReduced || 0);
+    if (s.type === 'refund' && s.method === 'card') card -= -s.total - (s.creditReduced || 0);
+    else if (s.type === 'refund') refunds += -s.total - (s.creditReduced || 0);
     else if (s.method === 'card') card += s.total - (s.credit || 0);   // paid by card: not in the drawer
     else sales += s.total - (s.credit || 0);
   }

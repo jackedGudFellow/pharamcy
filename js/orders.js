@@ -129,7 +129,7 @@ function openReceive(o) {
 function openSuppliers() {
   const body = document.createElement('div');
   const draw = () => {
-    body.innerHTML = `<div class="list" style="padding:0">${state.suppliers.map((s) => `<div class="list-row"><div class="grow"><input data-n="${s.id}" value="${esc(s.name)}"></div><div style="width:40%"><input data-p="${s.id}" value="${esc(s.phone || '')}" placeholder="${t('phone')}"></div><small style="width:70px;text-align:end">${state.drugs.filter((d) => d.supplierId === s.id).length} ${t('lines')}</small></div>`).join('')}</div>
+    body.innerHTML = `<div class="list" style="padding:0">${state.suppliers.map((s) => `<div class="list-row"><div class="grow"><input data-n="${s.id}" value="${esc(s.name)}" aria-label="${t('supplier')}"></div><div style="width:40%"><input data-p="${s.id}" value="${esc(s.phone || '')}" placeholder="${t('phone')}"></div><small style="width:70px;text-align:end">${state.drugs.filter((d) => d.supplierId === s.id).length} ${t('lines')}</small></div>`).join('')}</div>
       <button class="btn" data-addsup style="margin-top:10px">＋ ${t('addSupplier')}</button>`;
   };
   draw();

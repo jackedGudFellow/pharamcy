@@ -613,17 +613,43 @@ export class PharmacyScene {
 
   // ---------- walk-through ----------
   // Walks the camera at eye height from the entrance to the drug, then looks at it.
-  walkTo(loc) {
+  // opts.onProgress({ step, steps, left }) runs as the walk advances (left is
+  // metres still to walk); opts.onArrive() once facing the shelf. Returns the
+  // route: total metres and the turn-by-turn steps (see routeSteps).
+  walkTo(loc, opts = {}) {
+    if (this.free) this.stopFreeWalk();
     const pts = this.pathPoints(loc).map((p) => p.clone().setY(1.55));
     const target = this.slotWorld(loc).clone().add(new THREE.Vector3(0, 0.12, 0));
     this.clearFocus(); this.focusSlot(loc, { fly: false, path: true });
     const legs = [];
     for (let i = 0; i < pts.length - 1; i++) legs.push({ a: pts[i], b: pts[i + 1], len: pts[i].distanceTo(pts[i + 1]) });
-    this.walk = { legs, i: 0, s: 0, target, look: pts[1].clone(), speed: 2.6 };
+    const total = legs.reduce((x, l) => x + l.len, 0);
+    const steps = this.routeSteps(pts, target);
+    this.walk = { legs, i: 0, s: 0, target, look: (pts[1] || target).clone(), speed: 2.6, total, steps, loc, opts };
     this.tween = null; this.controls.enabled = false;
     this.camera.position.copy(pts[0]);
+    this.camera.lookAt(this.walk.look);
+    opts.onProgress?.({ step: 0, steps, left: total });
+    this.dirty = true;
+    return { total, steps };
   }
-  stopWalk() { if (this.walk) { this.walk = null; this.controls.enabled = true; } }
+  get guiding() { return !!this.walk; }
+  // Jump to the end of the walk: standing in front of the shelf, facing the slot.
+  skipWalk() {
+    const w = this.walk; if (!w) return;
+    const last = w.legs.at(-1);
+    if (last) this.camera.position.copy(last.b);
+    w.i = w.legs.length; w.turn = 1;
+    w.look.copy(w.target); this.camera.lookAt(w.target);
+    this.finishWalk();
+  }
+  finishWalk() {
+    const w = this.walk; if (!w) return;
+    this.controls.target.copy(w.target); this.walk = null; this.controls.enabled = true; this.dirty = true;
+    w.opts.onProgress?.({ step: w.steps.length - 1, steps: w.steps, left: 0 });
+    w.opts.onArrive?.();
+  }
+  stopWalk() { if (this.walk) { this.walk = null; this.controls.enabled = true; this.dirty = true; } }
   walkTick(dt) {
     const w = this.walk; if (!w) return;
     const leg = w.legs[w.i];
@@ -631,7 +657,7 @@ export class PharmacyScene {
       w.turn = Math.min(1, (w.turn || 0) + dt * 1.2);
       w.look.lerp(w.target, ease(w.turn) * 0.2 + 0.05);
       this.camera.lookAt(w.look);
-      if (w.turn >= 1) { this.controls.target.copy(w.target); this.walk = null; this.controls.enabled = true; }
+      if (w.turn >= 1) this.finishWalk();
       return;
     }
     w.s += dt * w.speed;
@@ -640,7 +666,39 @@ export class PharmacyScene {
     const next = w.legs[w.i + 1] ? w.legs[w.i + 1].b : w.target;
     const aim = k > 0.75 ? leg.b.clone().lerp(next, (k - 0.75) * 4) : leg.b;
     w.look.lerp(aim, 0.08); this.camera.lookAt(w.look);
+    if (w.opts.onProgress) {
+      const done = w.legs.slice(0, w.i).reduce((x, l) => x + l.len, 0) + leg.len * k;
+      const step = w.steps.findLastIndex((st) => st.leg <= w.i) ;
+      w.opts.onProgress({ step: Math.max(0, step), steps: w.steps, left: Math.max(0, w.total - done) });
+    }
     if (k >= 1) { w.i++; w.s = 0; }
+  }
+
+  // Turn-by-turn directions for a route: one step per leg, saying which way to
+  // turn at its start, and at the end which side the shelf is on.
+  // { leg, turn: 'start'|'left'|'right'|'straight', metres } … { leg, turn: 'arrive', side: 'left'|'right'|'ahead' }
+  routeSteps(pts, target) {
+    const dir = (a, b) => { const d = new THREE.Vector2(b.x - a.x, b.z - a.z); return d.lengthSq() ? d.normalize() : d; };
+    const side = (d1, d2) => {
+      const cross = d1.x * d2.y - d1.y * d2.x, dot = d1.dot(d2);
+      if (dot > 0.94) return 'straight';
+      return cross > 0 ? 'right' : 'left';   // facing −z, +x is on the right
+    };
+    const steps = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const metres = pts[i].distanceTo(pts[i + 1]);
+      if (metres < 0.05) continue;
+      const turn = i === 0 ? 'start' : side(dir(pts[i - 1], pts[i]), dir(pts[i], pts[i + 1]));
+      // Two legs in the same direction read as one.
+      const prev = steps.at(-1);
+      if (prev && turn === 'straight') { prev.metres += metres; continue; }
+      steps.push({ leg: i, turn, metres });
+    }
+    const n = pts.length, last = n > 1 ? dir(pts[n - 2], pts[n - 1]) : new THREE.Vector2(0, -1);
+    const toShelf = dir(pts[n - 1], target);
+    const s2 = side(last, toShelf);
+    steps.push({ leg: n - 1, turn: 'arrive', side: s2 === 'straight' ? 'ahead' : s2 });
+    return steps;
   }
 
   // ---------- free walk (first person) ----------
@@ -848,7 +906,69 @@ export class PharmacyScene {
     } else {
       pts.push(new THREE.Vector3(E.x, 0, corridorZ), new THREE.Vector3(front.x, 0, corridorZ), front);
     }
-    return pts;
+    if (this.routeClear(pts)) return pts;
+    return this.gridRoute(E, front) || pts;
+  }
+
+  // True when nothing blocks walking along the polyline.
+  routeClear(pts) {
+    for (let i = 0; i < pts.length - 1; i++) if (!this.lineClear(pts[i], pts[i + 1])) return false;
+    return true;
+  }
+  lineClear(a, b) {
+    const n = Math.max(2, Math.ceil(a.distanceTo(b) / 0.12));
+    for (let k = 0; k <= n; k++) if (this.blocked(a.x + (b.x - a.x) * k / n, a.z + (b.z - a.z) * k / n)) return false;
+    return true;
+  }
+  // A* over a 25 cm floor grid around shelves, counter and walls (the layout can
+  // be edited, so no fixed route is safe), then shortened to straight runs.
+  gridRoute(from, to) {
+    const C = 0.25, { width: W, depth: D } = this.layout.room;
+    const nx = Math.ceil(W / C), nz = Math.ceil(D / C);
+    const cx = (x) => Math.max(0, Math.min(nx - 1, Math.floor((x + W / 2) / C)));
+    const cz = (z) => Math.max(0, Math.min(nz - 1, Math.floor((z + D / 2) / C)));
+    const wx = (i) => -W / 2 + (i + 0.5) * C, wz = (j) => -D / 2 + (j + 0.5) * C;
+    const free = new Uint8Array(nx * nz);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) free[j * nx + i] = this.blocked(wx(i), wz(j)) ? 0 : 1;
+    // Start and goal snap to the nearest open cell.
+    const snap = (x, z) => {
+      let best = -1, bd = Infinity;
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) if (free[j * nx + i]) { const d = (wx(i) - x) ** 2 + (wz(j) - z) ** 2; if (d < bd) { bd = d; best = j * nx + i; } }
+      return best;
+    };
+    const s0 = free[cz(from.z) * nx + cx(from.x)] ? cz(from.z) * nx + cx(from.x) : snap(from.x, from.z);
+    const g0 = free[cz(to.z) * nx + cx(to.x)] ? cz(to.z) * nx + cx(to.x) : snap(to.x, to.z);
+    if (s0 < 0 || g0 < 0) return null;
+    const gi = g0 % nx, gj = Math.floor(g0 / nx);
+    const h = (c) => Math.hypot(c % nx - gi, Math.floor(c / nx) - gj);
+    const g = new Float32Array(nx * nz).fill(Infinity), came = new Int32Array(nx * nz).fill(-1), closed = new Uint8Array(nx * nz);
+    const open = [[h(s0), s0]]; g[s0] = 0;
+    const N = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]];
+    while (open.length) {
+      let bi = 0; for (let k = 1; k < open.length; k++) if (open[k][0] < open[bi][0]) bi = k;
+      const [, c] = open[bi]; open[bi] = open[open.length - 1]; open.pop();
+      if (closed[c]) continue; closed[c] = 1;
+      if (c === g0) break;
+      const ci = c % nx, cj = Math.floor(c / nx);
+      for (const [di, dj, cost] of N) {
+        const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= nx || j >= nz) continue;
+        const k = j * nx + i; if (!free[k] || closed[k]) continue;
+        if (di && dj && (!free[cj * nx + i] || !free[j * nx + ci])) continue;   // no corner cutting
+        const ng = g[c] + cost; if (ng < g[k]) { g[k] = ng; came[k] = c; open.push([ng + h(k), k]); }
+      }
+    }
+    if (!closed[g0]) return null;
+    const cells = []; for (let c = g0; c !== -1; c = came[c]) cells.push(c); cells.reverse();
+    const raw = [from.clone().setY(0), ...cells.slice(1, -1).map((c) => new THREE.Vector3(wx(c % nx), 0, wz(Math.floor(c / nx)))), to.clone().setY(0)];
+    // String-pull: keep a point only when the straight line past it is blocked.
+    const out = [raw[0]];
+    let a = 0;
+    while (a < raw.length - 1) {
+      let b = raw.length - 1;
+      while (b > a + 1 && !this.lineClear(raw[a], raw[b])) b--;
+      out.push(raw[b]); a = b;
+    }
+    return out;
   }
 
   showPath(loc) {
