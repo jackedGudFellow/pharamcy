@@ -154,3 +154,21 @@ export async function recognizeInvoice(file, opts = {}) {
 }
 
 export const ocrAssetBytes = 18440518;
+
+// Any picture (shelf photos, video frames): words with their boxes, read on this
+// device. psm 11 finds scattered text such as brand names on packs.
+export async function recognizeCanvas(canvas, { lang = 'eng', psm = '11', onProgress } = {}) {
+  progressSink = (p) => onProgress?.(p);
+  progressBase = 0; progressSpan = 1;
+  const worker = await getWorker(lang);
+  const result = await recognizeWith(worker, canvas.toDataURL('image/png'), psm, 0, 1);
+  const words = [];
+  for (const line of String(result.data?.tsv || '').split('\n')) {
+    const c = line.split('\t');
+    if (c.length < 12 || c[0] !== '5') continue;
+    const text = c[11].trim(), conf = Number(c[10]);
+    if (!text || !(conf >= 0)) continue;
+    words.push({ text, conf, x: +c[6], y: +c[7], w: +c[8], h: +c[9], line: `${c[2]}.${c[3]}.${c[4]}` });
+  }
+  return words;
+}

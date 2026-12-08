@@ -170,6 +170,7 @@ export function renderShelves(actions) {
         <span class="${s.low ? 'warn' : ''}"><b>${s.low}</b> ${t('lowStock')}</span><span class="${s.out ? 'bad' : ''}"><b>${s.out}</b> ${t('outOfStock')}</span>
         <span class="${s.expiring ? 'warn' : ''}"><b>${s.expiring}</b> ${t('expiring')}</span><span><b>${s.free}</b> ${t('freeSlots')}</span>
         <span class="spacer"></span>
+        <button class="btn sm" id="photoBuildShelvesBtn" data-photo-build>📷 ${t('pbBtn')}</button>
         <button class="btn sm" id="videoLayoutBtn" data-video-layout title="${t('videoLayoutBtn')}"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg> ${t('videoLayoutBtn')}</button>
         <button class="btn sm" data-show3d>📍 ${t('showIn3d')}</button>
         <button class="btn sm primary" data-walkhere>🚶 ${t('walkHere')}</button>
@@ -206,6 +207,7 @@ export function renderShelves(actions) {
     const lvl = e.target.closest('[data-lvl]'); if (lvl) { const l = Number(lvl.dataset.lvl); view.level = view.level === l ? null : l; view.drug = null; return refresh(actions); }
     if (!u) return;
     if (e.target.closest('[data-video-layout]')) return actions.onVideo?.();
+    if (e.target.closest('[data-photo-build]')) return actions.onPhotoBuild?.();
     if (e.target.closest('[data-show3d]')) return actions.onShowUnit(u.id);
     if (e.target.closest('[data-walkhere]')) return actions.onWalkTo({ unit: u.id, level: Math.floor((u.levels - 1) / 2), slot: Math.floor(u.slots / 2) });
     const slot = e.target.closest('[data-slot]');

@@ -32,6 +32,8 @@ import { parkSale, takeParked } from './store.js';
 import { renderShelves, renderShelfNav, bindShelfNav, toggleShelfTree, stepShelf, showShelf, showSlot } from './shelves.js';
 import { initShelfFlyout } from './shelf-flyout.js';
 import { openVideoLayout } from './layout-video.js';
+// Loaded on first use: it pulls in the text reader.
+const openPhotoBuild = (o) => import('./photo-build.js').then((m) => m.openPhotoBuild(o));
 import { renderInvoices, syncInvoiceAccess, canUseInvoices } from './invoice.js';
 
 const ui = { view: 'sales', cart: [], tab: 'available', filter: 'all', q: '', sel: 0, phSel: 0, heat: false, history: [], customerId: null, payLater: false };
@@ -418,7 +420,19 @@ const shelfActions = () => ({
   onShowUnit: (id) => { const u = unitById(id); inPharmacy(() => scene?.focusSlot({ unit: id, level: Math.floor((u.levels - 1) / 2), slot: Math.floor(u.slots / 2) }, { path: false })); },
   onWalkTo: (loc) => inPharmacy(() => scene?.walkTo(loc)),
   onVideo: () => openVideoLayout(),
+  onPhotoBuild: () => startPhotoBuild(),
 });
+
+// ---------- build from photos ----------
+// After building, open the 3D pharmacy on the first new unit.
+function startPhotoBuild() {
+  openPhotoBuild({
+    onBuilt: (ids) => {
+      const u = ids[0] && unitById(ids[0]); if (!u) return;
+      inPharmacy(() => scene?.focusSlot({ unit: u.id, level: Math.floor((u.levels - 1) / 2), slot: Math.floor(u.slots / 2) }, { path: true }));
+    },
+  });
+}
 
 // ---------- walk me there ----------
 // Opens the 3D pharmacy at the front door and walks, at eye height, along the
@@ -1704,6 +1718,7 @@ function bindGlobal() {
   $('#labelsBtn').addEventListener('click', () => openLabels(state.drugs.filter((d) => ['low', 'out'].includes(status(d))).map((d) => d.id)));
   bindLayoutEditor({ scene: () => scene, isOpen: () => ui.phOpen, stopScan: () => scan.active && stopScan() });
   $('#walkBtn').addEventListener('click', () => { if (ui.lastLocated) walkMeThere(ui.lastLocated); });
+  $('#photoBuildBtn').addEventListener('click', () => startPhotoBuild());
   $('#guideHud').addEventListener('click', (e) => {
     const b = e.target.closest('[data-gh]'); if (!b) return;
     const id = guide.id;
