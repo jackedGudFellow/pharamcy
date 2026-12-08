@@ -1032,7 +1032,7 @@ function restoreDraft() {
   toast(t('cartRestored'), 'info', 4000);
 }
 function clearSale() {
-  ui.cart = []; ui.history = []; ui.customerId = null; ui.payLater = false; $('#discount').value = 0; $('#paidInput').value = '';
+  ui.cart = []; ui.history = []; ui.customerId = null; ui.payLater = false; ui.card = false; $('#discount').value = 0; $('#paidInput').value = '';
   saveDraft();
 }
 
@@ -1093,8 +1093,11 @@ function renderCart(flashId) {
   renderCustomerRow(sub - disc);
   const total = sub - disc;
   const cash = [total, ...[5000, 10000, 25000, 50000].filter((v) => v > total)].slice(0, 4);
-  $('#quickCash').innerHTML = ui.cart.length ? cash.map((v, i) => `<button class="chip-btn" data-cash="${v}">${i === 0 ? t('exact') : money(v)}</button>`).join('') : '';
-  const paid = Number($('#paidInput').value) || 0;
+  if (!ui.cart.length) ui.card = false;
+  $('#quickCash').innerHTML = ui.cart.length ? (ui.card ? '' : cash.map((v, i) => `<button class="chip-btn" data-cash="${v}">${i === 0 ? t('exact') : money(v)}</button>`).join(''))
+    + `<button class="chip-btn card-chip ${ui.card ? 'on' : ''}" data-card aria-pressed="${!!ui.card}">💳 ${t('payCard')}</button>` : '';
+  $('#paidInput').disabled = !!ui.card;
+  const paid = ui.card ? 0 : Number($('#paidInput').value) || 0;
   $('#changeRow').hidden = !paid || !ui.cart.length || ui.payLater;
   if (paid) {
     const diff = paid - (sub - disc);
@@ -1165,7 +1168,7 @@ async function runCheckout() {
     return;
   }
   const sub = cartSubtotal(), discount = discountNow(sub), total = sub - discount;
-  const paid = Math.max(0, Number($('#paidInput').value) || 0);
+  const paid = ui.card ? 0 : Math.max(0, Number($('#paidInput').value) || 0);
   // Paid less than the total: the rest must go on a customer's account, or the
   // sale would be recorded as fully paid and the drawer would come up short.
   if (paid > 0 && paid < total && !(ui.customerId && ui.payLater)) {
@@ -1205,7 +1208,7 @@ async function runCheckout() {
   const credit = ui.customerId && ui.payLater ? Math.max(0, total - paid) : 0;
   let sale;
   try {
-    sale = checkout(ui.cart, discount, { rx, paid: paid || undefined, customerId: ui.customerId || undefined, credit, override, discountBy });
+    sale = checkout(ui.cart, discount, { rx, paid: paid || undefined, customerId: ui.customerId || undefined, credit, override, discountBy, method: ui.card ? 'card' : undefined });
   } catch (err) {
     if (err.code === 'INSUFFICIENT_STOCK') {
       beep(false);
@@ -1389,11 +1392,14 @@ function bindSales() {
   // go on the previous customer's account.)
   $('#clearCart').addEventListener('click', clearWithUndo);
   $('#discount').addEventListener('input', () => renderCart());
-  $('#quickCash').addEventListener('click', (e) => { const b = e.target.closest('[data-cash]'); if (b) { $('#paidInput').value = b.dataset.cash; renderCart(); } });
+  $('#quickCash').addEventListener('click', (e) => {
+    if (e.target.closest('[data-card]')) { ui.card = !ui.card; if (ui.card) { $('#paidInput').value = ''; ui.payLater = false; } renderCart(); return; }
+    const b = e.target.closest('[data-cash]'); if (b) { $('#paidInput').value = b.dataset.cash; renderCart(); }
+  });
   $('#custRow').addEventListener('click', (e) => {
     if (e.target.closest('[data-cust-pick]')) pickCustomer((id) => { ui.customerId = id; renderCart(); $('#posSearch').focus(); });
     else if (e.target.closest('[data-cust-clear]')) { ui.customerId = null; ui.payLater = false; renderCart(); }
-    else { const p = e.target.closest('[data-pay]'); if (p) { ui.payLater = p.dataset.pay === 'later'; renderCart(); } }
+    else { const p = e.target.closest('[data-pay]'); if (p) { ui.payLater = p.dataset.pay === 'later'; if (ui.payLater) ui.card = false; renderCart(); } }
   });
   $('#soldList').addEventListener('click', (e) => {
     const r = e.target.closest('[data-return-sale]'); if (r) { if (!cashierBlocked('pharmacistOnlyReturn')) openReturn(getSale(r.dataset.returnSale)); return; }

@@ -606,6 +606,8 @@ const STR = {
   recordPayment: ['Record payment', 'تسجيل دفعة'],
   paymentAmount: ['Amount paid', 'المبلغ المدفوع'],
   payCash: ['Paid now', 'دفع الآن'],
+  payCard: ['Card', 'بطاقة'],
+  cardSales: ['Card sales (not in the drawer)', 'مبيعات بالبطاقة (ليست في الدرج)'],
   payLater: ['Pay later', 'دفع آجل'],
   onAccount: ['on account', 'على الحساب'],
   history: ['History', 'السجل'],

@@ -5,8 +5,8 @@ import { state, getDrug, getCustomer } from './store.js';
 import { esc } from './ui.js';
 
 const L = {
-  en: { total: 'Total', discount: 'Discount', paid: 'Paid', change: 'Change', onAccount: 'On account', customer: 'Customer', sale: 'Sale', qty: 'Qty', item: 'Item', amount: 'Amount', thanks: 'Thank you — get well soon', rx: 'Prescribed by', scan: 'Scan for returns', cashier: 'Cashier' },
-  ar: { total: 'الإجمالي', discount: 'الخصم', paid: 'المدفوع', change: 'الباقي', onAccount: 'على الحساب', customer: 'الزبون', sale: 'فاتورة', qty: 'الكمية', item: 'الصنف', amount: 'المبلغ', thanks: 'شكراً لكم — مع تمنياتنا بالشفاء', rx: 'وصفة من', scan: 'امسح للإرجاع', cashier: 'الكاشير' },
+  en: { total: 'Total', discount: 'Discount', paid: 'Paid', change: 'Change', onAccount: 'On account', customer: 'Customer', sale: 'Sale', qty: 'Qty', item: 'Item', amount: 'Amount', thanks: 'Thank you — get well soon', rx: 'Prescribed by', scan: 'Scan for returns', cashier: 'Cashier', card: 'Paid by card' },
+  ar: { total: 'الإجمالي', discount: 'الخصم', paid: 'المدفوع', change: 'الباقي', onAccount: 'على الحساب', customer: 'الزبون', sale: 'فاتورة', qty: 'الكمية', item: 'الصنف', amount: 'المبلغ', thanks: 'شكراً لكم — مع تمنياتنا بالشفاء', rx: 'وصفة من', scan: 'امسح للإرجاع', cashier: 'الكاشير', card: 'مدفوع بالبطاقة' },
 };
 
 // QR payload the app recognises when scanned back.
@@ -53,6 +53,7 @@ export function receiptHTML(sale, uiLang = 'en') {
     ${sale.discount ? row(lab('discount'), '−' + fmt(sale.discount, a)) : ''}
     ${row(lab('total'), `<b>${fmt(sale.total, a)}</b>`, 'rc-total')}
     ${sale.paid ? row(lab('paid'), fmt(sale.paid, a)) + row(lab('change'), fmt(Math.max(0, sale.paid - sale.total), a)) : ''}
+    ${sale.method === 'card' ? row(lab('card'), fmt(sale.total - (sale.credit || 0), a)) : ''}
     ${sale.credit ? row(lab('onAccount'), fmt(sale.credit, a)) : ''}
     ${sale.customerId ? row(lab('customer'), esc(getCustomer(sale.customerId)?.name || '')) : ''}
     ${sale.rx ? row(lab('rx'), esc(sale.rx.doctor)) : ''}

@@ -24,6 +24,7 @@ export function openCashCount() {
         <div class="cash-line"><span>+ ${t('cashSales')}</span><b>${money(c.sales)}</b></div>
         <div class="cash-line"><span>+ ${t('debtPayments')}</span><b>${money(c.payments)}</b></div>
         <div class="cash-line"><span>− ${t('refundsPaid')}</span><b>${money(c.refunds)}</b></div>
+        ${c.card ? `<div class="cash-line muted" data-card-total><span>${t('cardSales')}</span><b>${money(c.card)}</b></div>` : ''}
         <div class="cash-line total"><span>${t('expected')}</span><b data-expected></b></div>
       </div>
       <div class="cash-col">

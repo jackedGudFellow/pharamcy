@@ -434,5 +434,11 @@ function bindMohLookup(body, f, d, markForm, refresh) {
     if (e.key === 'ArrowUp') { e.preventDefault(); (i <= 0 ? f('name') : btns[i - 1]).focus(); }
     if (e.key === 'Escape') { e.stopPropagation(); close(); f('name').focus(); }
   });
-  f('name').addEventListener('blur', () => setTimeout(() => { if (!box.contains(document.activeElement)) close(); }, 150));
+  // Close when the person moves on to another field. Focus dropping to the page
+  // (a re-render, the 3D preview) is not moving on, so the list stays.
+  f('name').addEventListener('blur', () => setTimeout(() => {
+    const a = document.activeElement;
+    if (a && a !== document.body && a !== f('name') && !box.contains(a)) close();
+  }, 150));
+  body.addEventListener('pointerdown', (e) => { if (!box.hidden && !box.contains(e.target) && e.target !== f('name')) close(); });
 }

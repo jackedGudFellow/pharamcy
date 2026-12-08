@@ -2,7 +2,7 @@
 
 A browser-based pharmacy system. You scan or type a drug to sell it, see its cost, selling price and profit, and find exactly where it sits in a **3D model of the pharmacy**.
 
-**Live demo:** https://jackedgudfellow.github.io/Pharmacy-3d-systems-/
+**Live demo:** https://jackedgudfellow.github.io/pharamcy/
 
 It needs no install or build step and works offline once loaded. All data is stored in the browser (localStorage). The demo catalog uses Iraqi dinar (IQD).
 

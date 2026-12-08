@@ -165,3 +165,26 @@ test('on a desktop the pay bar never shows', async ({ page }) => {
   await expect(page.locator('#cartList .cart-item')).toHaveCount(1);
   await expect(page.locator('#payBar')).toBeHidden();
 });
+
+test('a card sale is marked on the receipt and kept out of the cash drawer', async ({ page }) => {
+  await openTill(page);
+  const before = await S(page, (s) => s.cashSince(new Date(Date.now() - 3600e3)));
+  await add(page, 'Panadol 500mg');
+  await page.locator('#paidInput').fill('5000');
+  await page.locator('#quickCash [data-card]').click();
+  await expect(page.locator('#quickCash [data-card]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#paidInput')).toBeDisabled();
+  await expect(page.locator('#changeRow')).toBeHidden();
+  await page.locator('#checkoutBtn').click();
+  await expect(page.locator('.success-tick')).toBeVisible();
+  await expect(page.locator('.modal .receipt')).toContainText('Paid by card');
+  const after = await S(page, (s) => ({ c: s.cashSince(new Date(Date.now() - 3600e3)), last: s.state.sales.at(-1) }));
+  expect(after.last.method).toBe('card');
+  expect(after.c.sales).toBe(before.sales);
+  expect(after.c.card - before.card).toBe(after.last.total);
+  await page.locator('.modal-wrap [data-close]').last().click();
+  // The next sale starts as cash again.
+  await add(page, 'Panadol 500mg');
+  await expect(page.locator('#quickCash [data-card]')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#paidInput')).toBeEnabled();
+});

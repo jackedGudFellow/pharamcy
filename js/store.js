@@ -523,6 +523,7 @@ export function checkout(cart, discount = 0, extra = {}) {
   const sale = makeSale(items);
   if (extra.rx) sale.rx = extra.rx;
   if (extra.paid) sale.paid = extra.paid;
+  if (extra.method === 'card') { sale.method = 'card'; delete sale.paid; }
   if (extra.override) sale.interactionOverride = extra.override;
   // A discount is never negative (that would be a hidden surcharge) and never more than the bill.
   sale.discount = Math.max(0, Math.min(Math.round(Number(discount) || 0), sale.total));
@@ -1130,10 +1131,11 @@ export function logEvent(action, detail) { log(action, detail); emit('audit'); }
 // ---------- end of day: cash drawer ----------
 // Cash that should be in the drawer from what happened between \`from\` and now.
 export function cashSince(from) {
-  let sales = 0, refunds = 0, payments = 0;
+  let sales = 0, refunds = 0, payments = 0, card = 0;
   for (const s of state.sales) {
     if (new Date(s.at) < from || !mine(s)) continue;
     if (s.type === 'refund') refunds += -s.total - (s.creditReduced || 0);
+    else if (s.method === 'card') card += s.total - (s.credit || 0);   // paid by card: not in the drawer
     else sales += s.total - (s.credit || 0);
   }
   for (const l of state.ledger) {
@@ -1141,7 +1143,7 @@ export function cashSince(from) {
     if (l.type === 'payment') payments += -l.amount;
     else if (l.type === 'payout') refunds += l.amount; // store credit handed back in cash
   }
-  return { sales, refunds, payments, net: sales - refunds + payments };
+  return { sales, refunds, payments, card, net: sales - refunds + payments };
 }
 export const closings = () => state.closings || [];
 export function closeDay(rec) {

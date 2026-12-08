@@ -1137,3 +1137,7 @@ html.hide-till-fin .fin.till { display: none !important; }
   .toasts { bottom: calc(150px + env(safe-area-inset-bottom, 0px)); width: calc(100% - 24px); }
   #view-sales.has-cart { padding-bottom: 90px; }
 }
+
+/* Card payment chip at the till */
+.quick-cash .card-chip { margin-inline-start: auto; }
+.quick-cash .card-chip.on { background: var(--primary); color: #fff; border-color: transparent; }
