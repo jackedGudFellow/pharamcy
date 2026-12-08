@@ -104,7 +104,7 @@ A continuous camera mode lets you walk the shelves with a phone.
 - **Price history:** every cost or price change is recorded, with who made it (set your name in Settings).
 - **Labels:** print shelf price labels or small stickers with real barcodes (EAN-13 / Code 128).
 - **Layout editor:** in the 3D store, **Edit layout** lets you drag shelves on the floor, rotate them, change their width, levels and slots, rename and recolour them, and add or remove shelves, islands and fridges.
-- **Walk me there:** after finding a drug, the camera walks from the door to its shelf at eye height.
+- **Walk me there:** the 🚶 button on a drug (its detail window, the inventory table, or after Locate) opens the 3D pharmacy at the front door and walks at eye height along the floor arrows to its shelf. Directions on screen say which way to turn and how many metres are left, then which side the shelf is on and the level and slot. You can skip to the shelf, stop, walk again, or add the drug to the sale. The route goes around shelves and the counter, even after you rearrange them in Edit layout.
 - **Cashier mode** (in Settings): bigger text and buttons for touch screens. Quick cash buttons (Exact / 10,000 / 25,000 / 50,000) fill in the Paid box.
 - **Backups:** a copy is saved automatically once a day in the browser (the last 14 are kept). Settings lets you back up now, download a backup or restore one.
 - **Works offline and installs like an app:** a service worker caches the app, so it opens without internet, and on a phone you can choose "Add to Home screen". The top bar shows "Saved on this device" or "Offline".
