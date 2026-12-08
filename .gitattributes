@@ -1,0 +1,11 @@
+# The repository stores text with LF on every platform. This keeps the SQL test
+# (js/cloud-sql.js vs supabase/schema.sql) and the Playwright suite identical on
+# Windows and Linux. Binary assets are left untouched.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff2 binary

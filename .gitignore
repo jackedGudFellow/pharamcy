@@ -1,0 +1,10 @@
+.vercel
+# Local secrets (vercel env pull writes VERCEL_OIDC_TOKEN here)
+.env
+.env.*
+!.env.example
+
+# Test tooling output
+tests/node_modules/
+tests/test-results/
+tests/playwright-report/

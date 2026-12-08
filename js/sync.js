@@ -1,0 +1,421 @@
+// Sync between devices through the pharmacy's own Supabase project, as the
+// signed-in staff member (see cloud.js for accounts).
+//
+// How it works, in short:
+// - Medicines go to the p3d_drugs table, everything else (sales, customers, …)
+//   to p3d_records, whenever they change. The server numbers each change in
+//   order; the newest change to a record wins.
+// - Stock is NOT copied as a number (two tills selling at once would overwrite
+//   each other). Each device uploads only how much each batch went up or down
+//   ("moves"), and every device adds up everyone's moves.
+// - A shadow copy of what was last in sync tells us what changed locally.
+// - Offline, everything keeps working on this device and is sent later.
+import { state, emit, subscribe, normalize, derive, tab, sanitizeDrug, sanitizeLayout, sanitizeSettings, cleanCodes } from './store.js';
+import { cloudConfig, myMember, rest, rpc } from './cloud.js';
+import { t } from './i18n.js';
+import { toast } from './ui.js';
+export { isSecretKey, authHeaders } from './cloud.js';
+export { SETUP_SQL } from './cloud-sql.js';
+
+const KEY = 'pharmacy3d.sync';
+// PIN salts, PIN hashes and the recovery hash never leave the device that uses
+// them (7lmiq.md F-01), so neither `staff` nor `recovery` is listed here.
+const SHARED_SETTINGS = ['shopName', 'shopNameAr', 'shopAddress', 'shopPhone', 'shopLogo', 'receiptNote', 'receiptBoth', 'expiryDays', 'lockMinutes', 'quickPins', 'defaultFloat'];
+const LISTS = { sale: 'sales', customer: 'customers', ledger: 'ledger', supplier: 'suppliers', order: 'orders', writeoff: 'writeoffs', closing: 'closings', invoice: 'invoices' };
+const DRUG_DERIVED = ['batches', 'qty', 'expiry', 'batch'];
+const OVERLAP = 50; // re-read a few rows each time in case one committed late
+
+// ---------- local sync settings ----------
+function loadMeta() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; } }
+let meta = loadMeta();
+const saveMeta = () => { try { localStorage.setItem(KEY, JSON.stringify(meta)); } catch (_) { /* storage full */ } };
+// The pharmacy the signed-in person works in, if any.
+export function syncConfig() {
+  const c = cloudConfig(), m = myMember();
+  return c && m ? { url: c.url, key: c.key, shop: m.shop } : null;
+}
+// This device's data belongs to that pharmacy (it was uploaded or downloaded).
+export const linkedShop = () => meta.shop || null;
+export const syncOn = () => !!syncConfig() && meta.shop === syncConfig().shop && !meta.paused;
+
+// ---------- status ----------
+const status = { state: 'off', at: 0, error: '' };
+const statusListeners = new Set();
+export const onSyncStatus = (fn) => statusListeners.add(fn);
+export const syncStatus = () => ({ ...status });
+function setStatus(s, error = '') { status.state = s; status.error = error; if (s === 'ok') status.at = Date.now(); statusListeners.forEach((fn) => fn(syncStatus())); }
+
+// ---------- helpers ----------
+function hashStr(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36) + ':' + s.length; }
+// PostgreSQL jsonb does not keep the key order JSON was written in, so the same
+// object can stringify two ways. Sort keys at every level before hashing or the
+// shadow looks different from the server copy and the row is re-applied forever
+// (7lmiq.md F-07).
+function canonical(v) {
+  if (Array.isArray(v)) return v.map(canonical);
+  if (v && typeof v === 'object') {
+    const out = {};
+    for (const k of Object.keys(v).sort()) out[k] = canonical(v[k]);
+    return out;
+  }
+  return v;
+}
+const hashOf = (v) => hashStr(JSON.stringify(canonical(v)));
+const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const deviceId = () => (meta.device ||= 'dev-' + rid());
+// Every device stores the same shape for a drug. Linked codes are cleaned the
+// same way the store cleans them, and an empty list is left out entirely, so a
+// drug with no extra codes hashes the same here and on a device that never had
+// the field. That keeps the canonical hash stable and avoids a re-push loop
+// (7lmiq.md F10, and the hash rule from F-07).
+const drugMeta = (d) => {
+  const o = { ...d };
+  DRUG_DERIVED.forEach((k) => delete o[k]);
+  const codes = cleanCodes(o.barcodes, o.barcode);
+  if (codes && codes.length) o.barcodes = codes;
+  else delete o.barcodes;
+  return o;
+};
+const shared = () => Object.fromEntries(SHARED_SETTINGS.filter((k) => state.settings[k] !== undefined).map((k) => [k, state.settings[k]]));
+const sharedOf = (data) => Object.fromEntries(SHARED_SETTINGS.filter((k) => data && Object.prototype.hasOwnProperty.call(data, k)).map((k) => [k, data[k]]));
+// Hash a server row the way this device will actually store it. A new medicine
+// is stored without its batch list (the moves rebuild it), and sanitising can
+// add defaults such as a colour, so hashing the raw jsonb made an unchanged row
+// look different and be re-applied (7lmiq.md F-07).
+function remoteHashOf(r) {
+  if (r.deleted) return null;
+  if (r.kind === 'drug') {
+    const exists = state.drugs.some((d) => d.id === r.id);
+    const data = { ...(r.data || {}) };
+    data.batches = exists && Array.isArray(data.batches) ? data.batches : [];
+    sanitizeDrug(data);
+    return hashOf(drugMeta(data));
+  }
+  if (r.kind === 'settings') return hashOf(sharedOf(r.data));
+  return hashOf(r.data);
+}
+
+// Every syncable record as kind|id → data.
+function currentRecords() {
+  const out = new Map();
+  for (const d of state.drugs) out.set(`drug|${d.id}`, drugMeta(d));
+  for (const [kind, key] of Object.entries(LISTS)) for (const r of state[key] || []) if (r && r.id) out.set(`${kind}|${r.id}`, r);
+  out.set('layout|main', state.layout);
+  out.set('settings|shared', shared());
+  for (const a of (state.audit || []).slice(-300)) { a.id ||= 'a' + hashStr(a.at + a.action + a.detail).replace(':', ''); out.set(`audit|${a.id}`, a); }
+  return out;
+}
+function currentBatches() {
+  const out = new Map();
+  for (const d of state.drugs) for (const b of d.batches || []) out.set(`${d.id}|${b.id}`, { qty: b.qty, batch: b.batch, expiry: b.expiry });
+  return out;
+}
+function snapshotShadow() {
+  meta.shadow = {
+    rec: Object.fromEntries([...currentRecords()].map(([k, v]) => [k, hashOf(v)])),
+    bat: Object.fromEntries([...currentBatches()].map(([k, v]) => [k, v.qty])),
+  };
+}
+
+// ---------- REST ----------
+async function fetchSince(table, cursor) {
+  const shop = encodeURIComponent(meta.shop);
+  const all = [];
+  let from = Math.max(0, cursor - OVERLAP);
+  for (;;) {
+    const rows = await rest(`${table}?shop=eq.${shop}&seq=gt.${from}&order=seq.asc&limit=1000`);
+    all.push(...rows);
+    if (rows.length < 1000) break;
+    from = rows[rows.length - 1].seq;
+  }
+  return all;
+}
+
+// ---------- push ----------
+// A cashier may still sell and take payments, but not change medicines, prices,
+// settings or records that need a pharmacist (7lmiq.md F-02). The server checks
+// this too; filtering here keeps a till from retrying writes it cannot make.
+const CASHIER_KINDS = new Set(['sale', 'customer', 'ledger', 'closing', 'audit']);
+const CASHIER_DELETE_KINDS = new Set(['customer']);
+// The only credit lines a till makes: a sale on credit (positive) and a payment
+// against it (negative). Refunds, payouts and hand-made adjustments need a
+// pharmacist (R1 review; see the decision in logs/w1-security.md).
+const cashierMayWrite = (kind, data) => {
+  if (!CASHIER_KINDS.has(kind) || data?.type === 'refund' || data?.type === 'payout') return false;
+  if (kind !== 'ledger') return true;
+  if (data?.type === 'credit') return Number(data.amount) > 0;
+  if (data?.type === 'payment') return Number(data.amount) < 0;
+  return false;
+};
+// A filtered write stays on this device and will never reach the shared
+// pharmacy, so say so once instead of failing silently (R1b review).
+let refusalShown = false;
+function notifyDropped(n) {
+  if (!n || refusalShown) return;
+  refusalShown = true;
+  toast(t('notSyncedPharmacist'), 'warn', 6000);
+}
+async function push() {
+  const shadow = meta.shadow || { rec: {}, bat: {} };
+  const recs = currentRecords();
+  const role = myMember()?.role;
+  const cashier = role === 'cashier';
+  let dropped = 0;
+  const rows = [], newRec = {};
+  for (const [k, v] of recs) {
+    const h = hashOf(v);
+    if (shadow.rec[k] === h) continue;
+    const [kind, ...rest] = k.split('|');
+    if (cashier && (kind === 'drug' || !cashierMayWrite(kind, v))) { dropped++; continue; }
+    rows.push({ shop: meta.shop, kind, id: rest.join('|'), data: v, deleted: false, device: deviceId() });
+    newRec[k] = h;
+  }
+  for (const k of Object.keys(shadow.rec)) {
+    if (recs.has(k) || k.startsWith('audit|')) continue; // audit is trimmed locally, never deleted
+    const [kind, ...rest] = k.split('|');
+    if (cashier && (kind === 'drug' || !CASHIER_DELETE_KINDS.has(kind))) { dropped++; continue; }
+    rows.push({ shop: meta.shop, kind, id: rest.join('|'), data: null, deleted: true, device: deviceId() });
+    newRec[k] = null;
+  }
+  const bats = currentBatches();
+  const moves = [], newBat = {};
+  const keys = new Set([...bats.keys(), ...Object.keys(shadow.bat)]);
+  for (const k of keys) {
+    const now = bats.get(k)?.qty ?? 0, was = shadow.bat[k] ?? 0;
+    if (now === was) continue;
+    // A cashier's sale takes stock out. Adding stock needs a pharmacist, so
+    // leave a positive difference for them instead of retrying a refused write.
+    if (cashier && now > was) { dropped++; continue; }
+    const [drug, bkey] = k.split('|');
+    const b = bats.get(k);
+    moves.push({ shop: meta.shop, id: `${deviceId()}-${rid()}`, drug, bkey, meta: b ? { batch: b.batch, expiry: b.expiry } : null, delta: now - was, device: deviceId() });
+    newBat[k] = now;
+  }
+  if (!rows.length && !moves.length) { notifyDropped(dropped); return 0; }
+  // Medicines first, so other devices never get stock for a drug they don't know yet.
+  // Writes go through the database functions that check the caller's real role.
+  const drugs = rows.filter((r) => r.kind === 'drug').map(({ kind, ...r }) => r);
+  const others = rows.filter((r) => r.kind !== 'drug');
+  const commitRecs = (onlyDrugs) => {
+    for (const [k, h] of Object.entries(newRec)) {
+      if ((k.split('|')[0] === 'drug') !== onlyDrugs) continue;
+      if (h === null) delete shadow.rec[k]; else shadow.rec[k] = h;
+    }
+  };
+  let failure = null;
+  if (drugs.length) {
+    try {
+      for (let i = 0; i < drugs.length; i += 400) await rpc('p3d_push_drugs', { p_rows: drugs.slice(i, i + 400) });
+      commitRecs(true);
+    } catch (e) { failure = e; }
+  }
+  if (moves.length) {
+    try {
+      for (let i = 0; i < moves.length; i += 400) await rpc('p3d_push_moves', { p_moves: moves.slice(i, i + 400) });
+      // Save the move ids now: a later failure must not send them again as new moves.
+      for (const [k, q] of Object.entries(newBat)) { if (q === 0) delete shadow.bat[k]; else shadow.bat[k] = q; }
+      meta.shadow = shadow; saveMeta();
+    } catch (e) { failure ||= e; }
+  }
+  if (others.length) {
+    try {
+      for (let i = 0; i < others.length; i += 400) await rpc('p3d_push_records', { p_rows: others.slice(i, i + 400) });
+      commitRecs(false);
+    } catch (e) { failure ||= e; }
+  }
+  // Only what was sent is marked as synced; a refused group is retried next time.
+  meta.shadow = shadow; saveMeta();
+  notifyDropped(dropped);
+  if (failure) throw failure;
+  return rows.length + moves.length;
+}
+
+// ---------- pull ----------
+function applyRecord(kind, id, data, deleted) {
+  if (kind === 'drug') {
+    const i = state.drugs.findIndex((d) => d.id === id);
+    if (deleted) { if (i >= 0) state.drugs.splice(i, 1); return; }
+    const clean = drugMeta(data);
+    if (i >= 0) { const d = state.drugs[i]; Object.keys(d).forEach((k) => { if (!DRUG_DERIVED.includes(k) && !(k in clean)) delete d[k]; }); Object.assign(d, clean); sanitizeDrug(d); derive(d); }
+    else state.drugs.push(normalize({ ...clean, batches: [] }));
+    return;
+  }
+  // Colours / images from other devices go into HTML attributes: checked first.
+  if (kind === 'layout') { if (!deleted && data?.units) state.layout = sanitizeLayout(data); return; }
+  if (kind === 'settings') {
+    if (!deleted && data) {
+      // Rows written by older versions can still carry the recovery hash. It is
+      // never used from the cloud: drop it on arrival (7lmiq.md F-01).
+      const clean = { ...data };
+      delete clean.recovery;
+      Object.assign(state.settings, sanitizeSettings(clean));
+    }
+    return;
+  }
+  if (kind === 'audit') { if (!deleted && data && !state.audit.some((a) => a.id === id)) { state.audit.push(data); state.audit.sort((a, b) => (a.at < b.at ? -1 : 1)); } return; }
+  const key = LISTS[kind]; if (!key) return;
+  const list = (state[key] ||= []);
+  const i = list.findIndex((r) => r.id === id);
+  if (deleted) { if (i >= 0) list.splice(i, 1); return; }
+  if (i >= 0) list[i] = data; else list.push(data);
+  if (kind === 'sale' || kind === 'ledger') list.sort((a, b) => (a.at < b.at ? -1 : 1));
+}
+
+// Applies another device's stock change. Returns [[batchId, delta], …] actually applied,
+// or null if the drug hasn't arrived yet.
+function applyMove(m) {
+  const d = state.drugs.find((x) => x.id === m.drug);
+  if (!d) return null;
+  const changes = [];
+  let b = d.batches.find((x) => x.id === m.bkey);
+  if (m.delta > 0 || (b && b.qty >= -m.delta)) {
+    if (!b) { b = { id: m.bkey, batch: m.meta?.batch || '', expiry: m.meta?.expiry || '', qty: 0 }; d.batches.push(b); }
+    b.qty += m.delta; changes.push([b.id, m.delta]);
+  } else {
+    // That batch is already used up here (both tills sold the last units): take the
+    // rest from the next batches, earliest expiry first, and never go below zero.
+    let left = -m.delta;
+    if (b && b.qty > 0) { const t = b.qty; b.qty = 0; left -= t; changes.push([b.id, -t]); }
+    for (const x of [...d.batches].sort((p, q) => String(p.expiry || '9').localeCompare(String(q.expiry || '9')))) {
+      if (left <= 0) break; if (x === b || x.qty <= 0) continue;
+      const t = Math.min(x.qty, left); x.qty -= t; left -= t; changes.push([x.id, -t]);
+    }
+  }
+  derive(d);
+  return changes;
+}
+
+async function pull() {
+  const me = deviceId();
+  let changed = 0;
+  // Records: for each record keep only the newest row; skip it if this device wrote it.
+  const drugRows = await fetchSince('p3d_drugs', meta.curDrug || 0);
+  const recRows = await fetchSince('p3d_records', meta.curRec || 0);
+  const last = new Map();
+  for (const r of drugRows) last.set(`drug|${r.id}`, { ...r, kind: 'drug' });
+  for (const r of recRows) if (r.kind !== 'drug') last.set(`${r.kind}|${r.id}`, r);
+  // Drugs first so their stock moves have somewhere to go.
+  for (const r of last.values()) {
+    if (r.device === me) continue;
+    const k = `${r.kind}|${r.id}`;
+    const localHash = meta.shadow?.rec?.[k];
+    const remoteHash = remoteHashOf(r);
+    if (localHash === remoteHash) continue;
+    applyRecord(r.kind, r.id, r.data, r.deleted);
+    meta.shadow ||= { rec: {}, bat: {} };
+    // What we took from the server is in sync; any local edit made meanwhile still differs and gets sent.
+    if (r.deleted) delete meta.shadow.rec[k];
+    else if (r.kind === 'drug') {
+      const d = state.drugs.find((x) => x.id === r.id);
+      meta.shadow.rec[k] = d ? hashOf(drugMeta(d)) : remoteHash;
+    } else meta.shadow.rec[k] = remoteHash;
+    changed++;
+  }
+  if (drugRows.length) meta.curDrug = Math.max(meta.curDrug || 0, ...drugRows.map((r) => r.seq));
+  if (recRows.length) meta.curRec = Math.max(meta.curRec || 0, ...recRows.map((r) => r.seq));
+
+  // Stock moves from other devices, each applied exactly once.
+  const moveRows = await fetchSince('p3d_moves', meta.curMove || 0);
+  const applied = new Set(meta.applied || []);
+  const pending = [...(meta.pendingMoves || [])];
+  for (const m of [...pending.splice(0), ...moveRows]) {
+    if (m.device === me || applied.has(m.id)) continue;
+    const done = applyMove(m);
+    if (!done) { pending.push(m); continue; }
+    applied.add(m.id); changed++;
+    meta.shadow ||= { rec: {}, bat: {} };
+    for (const [bid, delta] of done) {
+      const k = `${m.drug}|${bid}`;
+      const v = (meta.shadow.bat[k] || 0) + delta;
+      if (v) meta.shadow.bat[k] = v; else delete meta.shadow.bat[k];
+    }
+  }
+  meta.pendingMoves = pending.slice(-2000);
+  meta.applied = [...applied].slice(-6000);
+  if (moveRows.length) meta.curMove = Math.max(meta.curMove || 0, ...moveRows.map((r) => r.seq));
+
+  saveMeta();
+  return changed;
+}
+
+// ---------- the loop ----------
+let busy = false, again = false, timer = null, pushTimer = null, started = false;
+export async function syncNow() {
+  if (!tab.owner) return; // only the tab that is the till syncs (others hold an old copy)
+  if (!syncOn()) { setStatus(!syncConfig() ? 'off' : meta.paused ? 'paused' : 'off'); return; }
+  if (busy) { again = true; return; }
+  if (!navigator.onLine) { setStatus('offline'); return; }
+  busy = true; setStatus('syncing');
+  try {
+    await push();
+    const n = await pull();
+    if (n) { applying = true; emit('sync', { changed: n }); applying = false; }
+    setStatus('ok');
+  } catch (e) {
+    applying = false;
+    console.warn('sync failed', e);
+    setStatus(e.code === 'offline' ? 'offline' : 'error', String(e.message || e));
+  } finally {
+    busy = false;
+    if (again) { again = false; setTimeout(syncNow, 300); }
+  }
+}
+let applying = false;
+
+export function startSync() {
+  if (!started) {
+    started = true;
+    subscribe((type) => {
+      if (applying || !syncOn() || type === 'storageFull' || type === 'sync') return;
+      clearTimeout(pushTimer); pushTimer = setTimeout(syncNow, 1200);
+    });
+    window.addEventListener('online', () => syncNow());
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
+  }
+  clearInterval(timer);
+  timer = setInterval(() => { if (!document.hidden) syncNow(); }, 7000);
+  syncNow();
+}
+export function stopSync() { clearInterval(timer); timer = null; setStatus('off'); }
+
+// ---------- joining a pharmacy ----------
+// Does the pharmacy already hold data in the cloud?
+export async function cloudHasData(shop) {
+  const s = encodeURIComponent(shop);
+  const [d, r] = await Promise.all([rest(`p3d_drugs?shop=eq.${s}&select=seq&limit=1`), rest(`p3d_records?shop=eq.${s}&select=seq&limit=1`)]);
+  return d.length > 0 || r.length > 0;
+}
+
+// mode 'upload': this device's data becomes the pharmacy's data (the cloud is empty).
+// mode 'download': this device takes the pharmacy's data (its own data is replaced).
+export async function connect(mode) {
+  const c = syncConfig();
+  if (!c) throw new Error('signed out');
+  // Downloading gets a fresh device name so rows this browser wrote before aren't skipped.
+  meta = { device: mode === 'download' || !meta.device ? 'dev-' + rid() : meta.device, shop: c.shop, curDrug: 0, curRec: 0, curMove: 0, applied: [], pendingMoves: [], shadow: { rec: {}, bat: {} }, paused: false, since: new Date().toISOString() };
+  if (mode === 'download') {
+    // Start from nothing; everything comes from the cloud.
+    state.drugs = []; Object.values(LISTS).forEach((k) => { state[k] = []; }); state.audit = []; state.parked = [];
+    saveMeta();
+    await pull();
+    for (const d of state.drugs) derive(d);
+    snapshotShadow();
+    saveMeta();
+    applying = true; emit('reset'); applying = false;
+  } else {
+    saveMeta();
+    await push(); // shadow is empty, so everything is uploaded, stock as one move per batch
+    await pull();
+  }
+  setStatus('ok');
+  startSync();
+}
+
+export function setPaused(p) { meta.paused = !!p; saveMeta(); syncNow(); }
+
+// A code another device scans to use the same Supabase project (public values only).
+export const linkText = () => { const c = cloudConfig(); return c ? `P3D-LINK:${btoa(unescape(encodeURIComponent(JSON.stringify({ url: c.url, key: c.key }))))}` : ''; };
+export function parseLink(text) {
+  const m = /^P3D-LINK:(.+)$/.exec(String(text || '').trim()); if (!m) return null;
+  try { const c = JSON.parse(decodeURIComponent(escape(atob(m[1])))); return c.url && c.key ? { url: c.url, key: c.key } : null; } catch (_) { return null; }
+}

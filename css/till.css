@@ -1,0 +1,127 @@
+/* Till layout: loaded last so it applies on top of layout-v29.css.
+   The sales column never grows past the screen; totals + Checkout stay visible. */
+.totals .profit b { color: var(--ok); }
+.totals .row.cost-profit { gap: 12px; }
+.cart-foot { display: flex; flex-direction: column; }
+.cart-foot > .btn.big { margin: 0 14px; width: auto; }
+/* Bell badge: red only when expired stock is still on the shelves. */
+.badge.calm { background: var(--warn); }
+
+@media (min-width: 1101px) {
+  /* The sales column never grows past the screen. The cart list scrolls instead,
+     and the totals with the Checkout button stay pinned to the bottom. */
+  #view-sales { grid-template-rows: minmax(0, 1fr); }
+  .pos-left { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .cart { flex: 1 1 auto; min-height: 0; padding-bottom: 0; }
+  .cart-list { min-height: 76px; }
+  .cart-empty { min-height: 0; padding: 10px; }
+  .cart-foot { position: sticky; bottom: 0; z-index: 2; background: var(--surface); padding-bottom: 14px; border-radius: 0 0 var(--radius) var(--radius); }
+  /* With items in the sale, keep a single row of quick tiles. */
+  #view-sales.has-cart .qt-grid .qt:nth-child(n+5) { display: none; }
+}
+@media (min-width: 1700px) {
+  #view-sales.has-cart .qt-grid .qt:nth-child(n+5) { display: flex; }
+  #view-sales.has-cart .qt-grid .qt:nth-child(n+7) { display: none; }
+}
+/* Laptop-height screens (e.g. 1366x768, 1366x800): tighter spacing in the till. */
+@media (min-width: 1101px) and (max-height: 860px) {
+  #view-sales { padding-block: 12px; gap: 14px; }
+  .pos-left { gap: 10px; }
+  .search-hint { display: none; }
+  .totals { gap: 3px; padding-block: 8px 10px; margin-top: 4px; }
+  .totals .row.grand { font-size: 20px; padding-block: 5px; margin-block: 2px; }
+  .totals input { padding-block: 4px; }
+  .cart .card-head { padding-block: 10px 8px; }
+  .btn.big { min-height: 46px; }
+}
+
+/* ---------- one till per browser: notice shown in a second tab ---------- */
+.tab-notice { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 16px; background: color-mix(in srgb, var(--bg) 72%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.tab-notice[hidden] { display: none; }
+.tab-notice-box { width: 100%; max-width: 440px; display: grid; gap: 12px; justify-items: center; text-align: center; padding: 28px 24px; border-radius: 20px; border: 1px solid var(--line); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
+.tab-notice-box h2 { margin: 0; font-size: 20px; line-height: 1.25; }
+.tab-notice-box p { margin: 0; color: var(--muted); line-height: 1.5; }
+.tab-notice-box .btn.big { width: 100%; }
+.tab-notice-box small { min-height: 1.2em; color: var(--muted); }
+.tn-ic { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 16px; background: var(--accent-soft); color: var(--accent); }
+.tn-ic svg { width: 26px; height: 26px; }
+
+/* ---------- 3D pharmacy: shown while the 3D code loads the first time ---------- */
+.full-slot[data-loading]::after { content: attr(data-loading); position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-weight: 600; }
+
+/* ---------- reminder: no copy of the data outside this computer ---------- */
+#offsite:empty { display: none; }
+#view-dashboard:has(#offsite:not(:empty)) { grid-template-rows: auto auto auto auto 1fr; }
+.offsite-card { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn) 10%, var(--surface)); }
+.offsite-card .grow { flex: 1 1 260px; min-width: 0; }
+.offsite-card p { margin: 2px 0 4px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.offsite-card small { color: var(--muted); }
+.oc-ic { font-size: 22px; color: var(--warn); }
+.oc-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.folder-row .list-row { gap: 8px; }
+
+/* Toasts that do something when clicked */
+.toast-action { border: 0; font: inherit; font-weight: 600; text-align: start; cursor: pointer; pointer-events: auto; }
+.toast-action:hover { filter: brightness(1.15); }
+.toast-action span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- drug grid: let the browser skip cards that are scrolled out of view ---------- */
+.drug-grid .drug-card { content-visibility: auto; contain-intrinsic-size: auto 170px; }
+
+/* ---------- sidebar shelf picture before the 3D pharmacy was ever opened ----------
+   Still placeholder (the shimmer used to run forever on new devices); the real
+   picture is saved the first time the 3D view is opened. */
+.shelf-mini.loading { animation: none; background: var(--surface-2); }
+.shelf-mini.loading::before { content: ""; position: absolute; inset: 0 0 28px; opacity: .45; background: no-repeat center / 46px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M4 3v18M20 3v18M4 8h16M4 14h16M4 20h16M7 5.5h3M13 11h4M8 17h2'/%3E%3C/svg%3E"); }
+
+/* ---------- side menu above the main area ----------
+   smooth.css gives .sidebar and .main the same z-index (1); the main area comes
+   later in the page, so it won, and the hover names that stick out of the rail
+   ("Inventory", "Dashboard"…) were drawn underneath the cards next to it.
+   Dialogs, toasts, tooltips and the shelf flyout sit above the whole app. */
+.sidebar { z-index: 2; }
+
+/* ---------- small additions for the medium-bug fixes ---------- */
+input.invalid { border-color: var(--danger) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 22%, transparent); }
+.alt-missing { display: block; color: var(--warn); font-weight: 600; }
+
+/* ---------- low-severity visual fixes ---------- */
+/* Bell: the alert count sits on the button's corner; the click-ripple rule gave
+   every button overflow:hidden, which cut the badge off (invisible on phones). */
+.btn.alert-btn { overflow: visible; }
+.alert-btn .ripple { display: none; }
+/* Drug cards: price, cost and margin stay on one line; the cost text shortens
+   instead of pushing the margin % onto its own line (it did on ~half the cards). */
+.dc-prices { flex-wrap: nowrap; min-width: 0; }
+.dc-prices .p, .dc-prices .m { flex: none; }
+.dc-prices .c { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Hints under form fields (e.g. allergies) are blocks: as inline text with a
+   padded background the highlight broke unevenly across lines. */
+small.note { display: block; margin-top: 6px; line-height: 1.45; }
+
+/* ---------- account sign-in screen ---------- */
+.toasts { z-index: 450; } /* above the sign-in screen */
+.account-gate .lock-card { max-height: calc(100vh - 40px); overflow: auto; }
+.gate-form { display: flex; flex-direction: column; gap: 10px; }
+.gate-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.gate-form input, input[type="email"], input[type="password"] { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink, inherit); outline: none; width: 100%; font: inherit; }
+.gate-form input:focus { border-color: var(--accent); background: var(--surface); }
+.gate-form .btn.primary { margin-top: 4px; padding: 11px 14px; }
+.gate-form .note { margin: 0; }
+.google-btn { width: 100%; padding: 11px 14px; }
+.google-btn svg { width: 18px; height: 18px; flex: none; }
+.gate-or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; margin: 12px 0; }
+.gate-or::before, .gate-or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.gate-links { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.gate-links .link-btn:hover { color: var(--accent); }
+.gate-offline { display: block; margin: 12px auto 0; font-size: 12px; color: var(--muted); }
+.gate-offline:hover, .gate-none .link-btn:hover { color: var(--accent); }
+.gate-none .link-btn { align-self: center; font-size: 12px; }
+.gate-msg { min-height: 18px; margin-top: 10px; font-size: 13px; color: var(--muted); text-align: center; }
+.gate-msg.bad { color: var(--danger); }
+.gate-who { margin-top: 8px; font-size: 12px; color: var(--muted); text-align: center; }
+.gate-who .link-btn { font-size: 12px; }
+.gate-shops { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.gate-none { display: flex; flex-direction: column; gap: 12px; }
+.acct-card { padding: 4px 0 10px; }
+.sync-setup code.copy-me { user-select: all; padding: 1px 6px; border-radius: 6px; background: var(--surface-2); }

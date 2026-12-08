@@ -1,0 +1,22 @@
+-- Pharmacy 3D: operators and trial codes.
+-- Run in Supabase -> SQL editor as the database owner. Nothing here is shipped
+-- to the browser; no client can write p3d_operators or make a code.
+--
+-- 1. Make an operator from an existing account. The person signs in once first.
+--    insert into p3d_operators (user_id)
+--    select id from auth.users where lower(email) = 'operator@example.com';
+--
+-- 2. Issue a one-time trial code for one customer. Send the code to that e-mail.
+--    The code works once, only for that address, and expires unused after 14
+--    days. The third argument is the number of days before the code expires.
+--    select p3d_issue_trial('customer@example.com', 'Their pharmacy name');
+--    select p3d_issue_trial('customer@example.com', 'Their pharmacy name', 30);
+--
+-- 3. Delete trials 14 days after they end. Run by hand, or schedule it with
+--    pg_cron. The app never calls this function.
+--    select p3d_cleanup_trials();
+--    select cron.schedule('p3d-trial-cleanup', '0 3 * * *', $$select p3d_cleanup_trials()$$);
+--
+-- 4. Keep a trial after payment. The permanent use record stays; the seven-day
+--    clock and the quotas stop. The function takes the same row lock as cleanup.
+--    select p3d_convert_trial('ph-...');

@@ -1,0 +1,7 @@
+# Not part of the website: tests, CI and local tooling.
+tests
+.github
+.claude
+.env
+.env.*
+README.md

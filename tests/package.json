@@ -1,0 +1,14 @@
+{
+  "name": "pharmacy-3d-tests",
+  "private": true,
+  "type": "module",
+  "description": "Smoke and speed checks for the Pharmacy 3D till (the app itself has no build step).",
+  "scripts": {
+    "test": "playwright test --config playwright.config.mjs",
+    "test:db": "node db/verify.mjs",
+    "serve": "node serve.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
+  }
+}

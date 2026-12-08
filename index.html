@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="coral">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Strict CSP (7lmiq.md F-06). Scripts are files; styles allow inline
+       attributes the app already uses. Vercel adds the same policy as a header. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' data: blob:; connect-src 'self' data: https://*.supabase.co wss://*.supabase.co http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; worker-src 'self' blob:; manifest-src 'self'" />
+  <title>Pharmacy 3D — POS & virtual pharmacy</title>
+  <meta name="theme-color" content="#1d1b20" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6z' fill='white'/%3E%3C/svg%3E" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="preload" href="fonts/outfit-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/layout-v29.css" />
+  <link rel="stylesheet" href="css/smooth.css" />
+  <link rel="stylesheet" href="css/flyout.css" />
+  <link rel="stylesheet" href="css/till.css" />
+  <link rel="stylesheet" href="css/video-layout.css" />
+  <link rel="stylesheet" href="css/invoices.css" />
+  <script src="js/boot.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#mainContent">Skip to main content</a>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo"><svg viewBox="0 0 32 32"><path d="M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6z" fill="currentColor"/></svg></div>
+        <span class="brand-name" data-t="appName"></span>
+      </div>
+      <nav class="nav" aria-label="Main">
+        <button class="nav-btn active" data-view="sales"><svg viewBox="0 0 24 24"><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6.2"/><circle cx="10" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/></svg><span data-t="navSales"></span></button>
+        <button class="nav-btn" data-view="customers"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14a6.5 6.5 0 0 1 3 6"/></svg><span data-t="navCustomers"></span></button>
+        <button class="nav-btn" data-view="orders"><svg viewBox="0 0 24 24"><path d="M3 7h13v10H3zM16 10h3l2 3v4h-5"/><circle cx="7" cy="18" r="1.8"/><circle cx="18" cy="18" r="1.8"/></svg><span data-t="navOrders"></span></button>
+        <button class="nav-btn" data-view="invoices" hidden><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5zM16 3v4h3M8 11h8M8 15h8M8 7h4"/><circle cx="16.5" cy="17.5" r="3.2"/><path d="M16.5 16v3M15 17.5h3"/></svg><span data-t="navInvoices"></span></button>
+        <button class="nav-btn" data-view="inventory"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg><span data-t="navInventory"></span></button>
+        <button class="nav-btn" data-view="shelves" id="navShelvesBtn"><svg viewBox="0 0 24 24"><path d="M4 3v18M20 3v18M4 8h16M4 14h16M4 20h16M7 5.5h3M13 11h4M8 17h2"/></svg><span data-t="navShelves"></span><i class="nav-chev" aria-hidden="true"></i></button>
+        <div class="nav-tree" id="navShelves"></div>
+        <button class="nav-btn" data-view="dashboard"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span data-t="navDashboard"></span></button>
+      </nav>
+      <button class="shelf-mini loading" id="shelfMini" title="">
+        <img id="shelfMiniImg" alt="" />
+        <span class="shelf-mini-bar"><span data-t="shelfView"></span><svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></span>
+      </button>
+      <div class="side-foot">
+        <button class="chip-btn" id="langBtn" title="Language">ع / EN</button>
+        <button class="chip-btn icon-chip" id="themeBtn" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+        <button class="chip-btn icon-chip" id="helpBtn" title="Shortcuts"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
+      </div>
+    </aside>
+
+    <main class="main" id="mainContent" tabindex="-1">
+      <header class="topbar">
+        <div class="title-stack">
+          <span class="eyebrow" id="todayLine"></span>
+          <h1 id="viewTitle"></h1>
+        </div>
+        <span class="net-chip" id="netChip"><i></i><span></span></span>
+ <div class="top-actions">
+          <button class="user-chip" id="userChip" hidden></button>
+          <button class="btn ghost alert-btn" id="alertsBtn" title="Alerts"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><span class="badge" id="alertCount">0</span></button>
+          <button class="btn" id="walkInBtn"><svg viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 3 3v3M9 12l1-4 4 1 2 3 3 1M10 8l-3 2v3"/></svg><span data-t="walkIn"></span></button>
+          <button class="btn" id="findBtn"><svg viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg><span data-t="findOnShelf"></span></button>
+          <button class="btn" id="scanPharmacyBtn"><svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M17 8v8"/></svg><span data-t="scanPharmacy"></span></button>
+          <button class="btn primary" id="addDrugBtn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span data-t="addDrug"></span></button>
+        </div>
+      </header>
+
+      <div class="trial-bar" id="trialBar" hidden></div>
+
+      <!-- SALES -->
+      <section class="view active" id="view-sales">
+        <div class="pos-left">
+          <div class="search-wrap">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24"><path d="M4 6v12M7 6v12M11 6v12M14 6v12M18 6v12M20 6v12"/></svg>
+              <input id="posSearch" autocomplete="off" spellcheck="false" />
+              <span class="qty-chip" id="qtyChip" hidden></span>
+              <kbd>/</kbd>
+              <button class="icon-btn" id="posCamera" title="Camera"><svg viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+            </div>
+            <div class="results" id="posResults"></div>
+            <div class="search-hint" data-t="qtyHint"></div>
+          </div>
+          <div class="quick-tiles" id="quickTiles"></div>
+
+          <div class="card cart">
+            <div class="card-head"><h2 data-t="cart"></h2><div class="cart-head-actions"><button class="link-btn" id="parkBtn" title="F8"><svg class="ic-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg> <span data-t="parkSale"></span></button><button class="link-btn undo" id="undoBtn" title="Ctrl+Z">↶ <span data-t="undoLast"></span></button><button class="link-btn" id="clearCart" data-t="clear"></button></div></div>
+            <div class="parked-bar" id="parkedBar" hidden></div>
+            <div class="cart-list" id="cartList"></div>
+            <div class="warnings" id="cartWarnings"></div>
+            <div class="cust-row" id="custRow"></div>
+            <div class="cart-foot">
+              <div class="totals">
+                <div class="row"><span data-t="subtotal"></span><b id="tSub">0</b></div>
+                <div class="row"><span data-t="discount"></span><input id="discount" type="number" min="0" step="250" value="0" /></div>
+                <div class="row muted cost-profit"><span><span data-t="cost"></span> <span id="tCost">0</span></span><span class="profit"><span data-t="profit"></span> <b id="tProfit">0</b></span></div>
+                <div class="row grand"><span data-t="total"></span><b id="tTotal">0</b></div>
+                <div class="row"><span data-t="paid"></span><input id="paidInput" type="number" min="0" step="250" placeholder="0" /></div>
+                <div class="quick-cash" id="quickCash"></div>
+                <div class="row change" id="changeRow" hidden><span id="changeLabel" data-t="change"></span><b id="tChange">0</b></div>
+              </div>
+              <button class="btn primary big" id="checkoutBtn"><span data-t="checkout"></span><kbd>F9</kbd></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pos-right">
+          <div class="card stock-panel">
+            <div class="tabs" id="stockTabs">
+              <button class="tab active" data-tab="available"><span data-t="available"></span> <em id="availCount"></em></button>
+              <button class="tab" data-tab="sold"><span data-t="soldToday"></span> <em id="soldCount"></em></button>
+            </div>
+            <div class="filters" id="stockFilters"></div>
+            <div class="drug-grid" id="drugGrid"></div>
+            <div class="sold-list hidden" id="soldList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIRTUAL PHARMACY -->
+      <section class="ph-overlay" id="view-pharmacy" aria-hidden="true">
+        <div class="full-slot" id="fullSlot"></div>
+        <div class="ph-search">
+          <div class="search-box glass">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="phSearch" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="results" id="phResults"></div>
+        </div>
+        <div class="ph-tools">
+          <button class="chip-btn glass" id="phWalkBtn"><svg viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 3 3v3M9 12l1-4 4 1 2 3 3 1M10 8l-3 2v3"/></svg> <span data-t="walkIn"></span></button>
+          <button class="chip-btn glass" id="editLayoutBtn" data-t="editLayout"></button>
+          <button class="chip-btn glass" id="heatBtn" data-t="heatmap"></button>
+          <button class="chip-btn glass" id="resetViewBtn" data-t="resetView"></button>
+          <button class="icon-btn glass ph-close" id="phClose" title="Esc"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+        <div class="ph-legend glass" id="phLegend"></div>
+        <div class="ph-hint glass" data-t="hint3d"></div>
+        <div class="scan-panel glass" id="scanPanel"></div>
+        <div class="scan-panel glass" id="layoutPanel"></div>
+        <button class="btn primary walk-btn" id="walkBtn" hidden><svg viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 3 3v3M9 12l1-4 4 1 2 3 3 1M10 8l-3 2v3"/></svg> <span data-t="walk"></span></button>
+        <div class="walk-hud" id="walkHud" hidden>
+          <div class="walk-near glass" id="walkNear" hidden></div>
+          <div class="walk-cross" aria-hidden="true"></div>
+          <div class="walk-help glass" id="walkHelp"></div>
+          <div class="walk-joy" id="walkJoy"><div class="walk-knob"></div></div>
+          <button class="btn primary walk-exit" id="walkExit">✕ <span data-t="exitWalk"></span></button>
+        </div>
+      </section>
+
+      <!-- SHELVES -->
+      <section class="view" id="view-shelves">
+        <div class="card sh-list" id="shelfList"></div>
+        <div class="card sh-main" id="shelfFace"></div>
+      </section>
+
+      <!-- CUSTOMERS -->
+      <section class="view" id="view-customers">
+        <div class="cust-layout">
+          <div class="card cust-list-card">
+            <div class="toolbar pad"><div class="search-box small"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="custSearch" /></div><button class="btn primary" id="addCustomerBtn" data-t="addCustomer"></button></div>
+            <div class="cust-total" id="custTotal"></div>
+            <div class="cust-list" id="custList"></div>
+          </div>
+          <div class="card cust-detail" id="custDetail"></div>
+        </div>
+      </section>
+
+      <!-- ORDERS -->
+      <section class="view" id="view-orders">
+        <div class="toolbar"><button class="btn primary" id="suggestOrdersBtn" data-t="suggestOrders"></button><button class="btn" id="newOrderBtn" data-t="newOrder"></button><div class="spacer"></div><button class="btn ghost" id="suppliersBtn" data-t="suppliers"></button></div>
+        <div class="orders-grid" id="ordersGrid"></div>
+      </section>
+
+      <!-- SUPPLIER INVOICES -->
+      <section class="view" id="view-invoices"></section>
+
+      <!-- INVENTORY -->
+      <section class="view" id="view-inventory">
+        <div class="toolbar">
+          <div class="search-box small"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="invSearch" /></div>
+          <div class="filters" id="invFilters"></div>
+          <div class="spacer"></div>
+          <button class="btn" id="pricesBtn"><svg viewBox="0 0 24 24"><path d="M12 2v20M17 6.5C16 5 14.2 4.5 12 4.5c-2.8 0-4.5 1.3-4.5 3.2 0 4.6 9 2.4 9 7 0 2-1.8 3.3-4.5 3.3-2.3 0-4.2-.7-5.2-2.3"/></svg> <span data-t="setPrices"></span> <em class="badge-n" id="pricesBadge"></em></button>
+          <button class="btn" id="labelsBtn" data-t="labels"></button>
+          <label class="btn primary"><span data-t="importExcel"></span><input type="file" id="importSheet" accept=".xlsx,.xls,.csv" hidden /></label>
+          <button class="btn ghost" id="templateBtn" data-t="template"></button>
+          <button class="btn ghost" id="exportBtn" data-t="backup"></button>
+          <label class="btn ghost"><span data-t="restore"></span><input type="file" id="importFile" accept=".json" hidden /></label>
+          <button class="btn ghost danger" id="resetBtn" data-t="resetDemo"></button>
+        </div>
+        <div class="card table-card"><table class="inv-table" id="invTable"></table></div>
+      </section>
+
+      <!-- DASHBOARD -->
+      <section class="view" id="view-dashboard">
+        <div class="toolbar"><span class="dash-note" id="dashNote"></span><div class="spacer"></div><button class="btn" id="cashBtn"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg> <span data-t="cashCount"></span></button><button class="btn primary" id="eodBtn" data-t="eodReport"></button></div>
+        <div id="offsite"></div>
+        <div class="attention" id="attention"></div>
+        <div class="kpis" id="kpis"></div>
+        <div class="dash-grid">
+          <div class="card span2"><div class="card-head"><h2 data-t="todayByHour"></h2></div><div id="hourChart"></div></div>
+          <div class="card"><div class="card-head"><h2 data-t="last7"></h2></div><div id="chart7"></div></div>
+          <div class="card"><div class="card-head"><h2 data-t="topSellers"></h2></div><div id="topSellers"></div></div>
+          <div class="card"><div class="card-head"><h2 data-t="salesByShelf"></h2></div><div id="shelfSales"></div></div>
+          <div class="card"><div class="card-head"><h2 data-t="reorder"></h2></div><div id="reorderList"></div></div>
+          <div class="card"><div class="card-head"><h2 data-t="expiringSoon"></h2></div><div id="expiringList"></div></div>
+          <div class="card"><div class="card-head"><h2 data-t="runningOut"></h2></div><div id="runningOutList"></div></div>
+          <div class="card"><div class="card-head"><h2 data-t="slowMovers"></h2></div><div id="slowList"></div></div>
+          <div class="card"><div class="card-head"><h2 data-t="expiredStock"></h2><button class="btn sm danger" id="writeOffAllBtn" data-t="writeOffAll"></button></div><div id="expiredList"></div></div>
+          <div class="card"><div class="card-head"><h2 data-t="rxLog"></h2></div><div id="rxList"></div></div>
+          <div class="card"><div class="card-head"><h2 data-t="audit"></h2></div><div id="auditList"></div></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="sceneHost" class="scene-host"></div>
+  <div id="tooltip" class="tooltip"></div>
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+  <div id="printArea" class="print-area"></div>
+
+  <script type="module" src="js/app.js"></script>
+  <script src="vendor/gsap.min.js" defer></script>
+  <script src="vendor/Flip.min.js" defer></script>
+  <script src="vendor/lenis.min.js" defer></script>
+  <script src="js/motion.js" defer></script>
+</body>
+</html>

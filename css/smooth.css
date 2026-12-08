@@ -1,0 +1,134 @@
+/* ==========================================================================
+   Smooth motion layer. Loaded last. Pure polish: no logic, no layout moves.
+   Every effect is switched off under prefers-reduced-motion.
+   ========================================================================== */
+
+:root {
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
+  --ease-inout: cubic-bezier(.65, 0, .35, 1);
+  --glow: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+/* ---------- ambient aurora behind everything ---------- */
+body { background: var(--bg); }
+.aurora {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+}
+.aurora i {
+  position: absolute; width: 46vmax; height: 46vmax; border-radius: 50%;
+  filter: blur(90px); opacity: .34;
+  background: radial-gradient(circle at 30% 30%, var(--accent-2), transparent 62%);
+  /* Static: three huge blurred layers drifting forever kept the GPU (or, on
+     till PCs without one, the CPU) busy every frame. Painted once instead. */
+}
+.aurora i:nth-child(1) { top: -18vmax; inset-inline-start: 8vw; }
+.aurora i:nth-child(2) { bottom: -22vmax; inset-inline-end: -6vw; opacity: .22; animation-duration: 34s; animation-delay: -9s;
+  background: radial-gradient(circle at 60% 40%, var(--accent), transparent 62%); }
+.aurora i:nth-child(3) { top: 30vh; inset-inline-end: 28vw; width: 30vmax; height: 30vmax; opacity: .14; animation-duration: 40s; animation-delay: -18s;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 50%, #6aa8ff), transparent 65%); }
+@keyframes drift {
+  0%   { transform: translate3d(0, 0, 0) scale(1); }
+  50%  { transform: translate3d(5vw, 4vh, 0) scale(1.12); }
+  100% { transform: translate3d(-4vw, 7vh, 0) scale(.94); }
+}
+.app, .main, .sidebar { position: relative; z-index: 1; }
+
+/* ---------- top bar gets frosted once content scrolls under it ---------- */
+.topbar { transition: backdrop-filter .35s var(--ease-out), background-color .35s var(--ease-out), box-shadow .35s var(--ease-out); }
+body.scrolled .topbar {
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  box-shadow: 0 1px 0 var(--line);
+}
+
+/* ---------- cards: glass, lift and a cursor spotlight ---------- */
+.card, .kpi, .drug-card {
+  position: relative; isolation: isolate;
+  transition: transform .45s var(--ease-out), box-shadow .45s var(--ease-out), background-color .3s;
+}
+.card:not(.cart):not(.stock-panel):hover, .kpi:hover { transform: translateY(-3px); box-shadow: 0 2px 4px rgba(20,18,24,.04), 0 24px 44px -22px rgba(20,18,24,.28); }
+.card::after, .kpi::after, .drug-card::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 13%, transparent), transparent 70%);
+  opacity: 0; transition: opacity .35s;
+}
+.card:hover::after, .kpi:hover::after, .drug-card:hover::after { opacity: 1; display: block; }
+.drug-card { transform-style: preserve-3d; }
+
+
+/* GSAP owns entrances and list reflow; neutralise the older CSS keyframes so they don't fight it. */
+.view.active > *, .view.active .dash-grid > .card, .view.active .kpis > .kpi, .drug-card, .cart-item { animation: none !important; }
+
+/* ---------- view switching ---------- */
+/* No blur here: blurring a whole screen on every switch was expensive. */
+.view.active { animation: viewIn .3s var(--ease-out) both; }
+@keyframes viewIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* ---------- navigation rail ---------- */
+.nav-btn { transition: background-color .3s var(--ease-out), color .3s, transform .35s var(--ease-spring), box-shadow .4s var(--ease-out); }
+.nav-btn:hover { transform: translateX(2px) scale(1.06); }
+.nav-btn.active { animation: pop .5s var(--ease-spring); }
+@keyframes pop { 0% { transform: scale(.82); } 100% { transform: scale(1); } }
+[dir="rtl"] .nav-btn:hover { transform: translateX(-2px) scale(1.06); }
+
+/* ---------- buttons: spring press + ripple ---------- */
+.btn, .chip-btn, .tab, .icon-btn, .link-btn { transition: transform .3s var(--ease-spring), box-shadow .3s var(--ease-out), background-color .25s, color .25s, filter .25s; position: relative; overflow: hidden; }
+.btn:hover, .chip-btn:hover, .icon-btn:hover { transform: translateY(-1px); }
+.btn:active, .chip-btn:active, .tab:active, .icon-btn:active { transform: scale(.95); }
+/* (The Checkout button used to "breathe" forever; an endless shadow animation repaints every frame.) */
+.btn.primary.big { box-shadow: 0 14px 28px -14px var(--accent); }
+.ripple { position: absolute; border-radius: 50%; pointer-events: none; background: currentColor; opacity: .22; transform: scale(0); animation: ripple .65s var(--ease-out) forwards; }
+@keyframes ripple { to { transform: scale(1); opacity: 0; } }
+
+/* ---------- search ---------- */
+.search-box { transition: box-shadow .35s var(--ease-out), transform .35s var(--ease-out); }
+.search-box:focus-within { transform: translateY(-1px); box-shadow: 0 0 0 3px var(--glow), var(--shadow); }
+.results { transform-origin: top; animation: dropIn .3s var(--ease-out); }
+@keyframes dropIn { from { opacity: 0; transform: translateY(-8px) scaleY(.96); } to { opacity: 1; transform: none; } }
+
+/* ---------- totals flash on change ---------- */
+.bump { animation: bump .5s var(--ease-spring); }
+@keyframes bump { 0% { transform: scale(1); } 35% { transform: scale(1.12); color: var(--accent); } 100% { transform: scale(1); } }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ---------- charts ---------- */
+.bar { transform-box: fill-box; transform-origin: bottom; animation: grow .9s var(--ease-out) backwards; }
+@keyframes grow { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 1; } }
+.spark polyline { stroke-dasharray: var(--len, 600); stroke-dashoffset: var(--len, 600); animation: draw 1.4s var(--ease-out) .15s forwards; }
+.spark polyline[fill]:not([fill="none"]) { stroke-dasharray: none; stroke-dashoffset: 0; animation: fadeIn 1.2s var(--ease-out) .3s backwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes fadeIn { from { opacity: 0; } }
+
+/* ---------- progress / stock bars fill smoothly ---------- */
+.stock-bar i, .meter i, [class*="bar"] > i { transition: width 1s var(--ease-out); }
+
+/* ---------- toasts & overlays ---------- */
+.toast { animation: toastIn .5s var(--ease-spring); }
+@keyframes toastIn { from { opacity: 0; transform: translateY(18px) scale(.92); } to { opacity: 1; transform: none; } }
+.ph-overlay { transition: opacity .5s var(--ease-out), transform .6s var(--ease-out); }
+
+/* ---------- alert bell wiggle when count > 0 ---------- */
+/* Three pings when the page opens, then still (not forever). */
+.alert-btn .badge:not(:empty) { animation: ping 2.4s var(--ease-out) 3; }
+@keyframes ping { 0%,100% { box-shadow: 0 0 0 0 var(--glow); } 60% { box-shadow: 0 0 0 8px transparent; } }
+
+/* ---------- thin scrollbars ---------- */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent; }
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 40%, transparent); border-radius: 9px; border: 2px solid transparent; background-clip: content-box; }
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora i, .btn.primary.big, .alert-btn .badge { animation: none !important; }
+  
+  .view.active, .bar, .spark polyline, .results, .toast, .nav-btn.active { animation: none !important; }
+  .spark polyline { stroke-dashoffset: 0; }
+  * { transition-duration: .01ms !important; }
+}
+@media (max-width: 720px) { .aurora i { filter: blur(60px); } .card:hover, .kpi:hover { transform: none !important; } }
+
+/* GSAP drives drug-card/cart-item transforms, so CSS must not transition them. */
+.drug-card, .cart-item { transition: box-shadow .45s var(--ease-out), background-color .3s !important; }
+.drug-card:hover { transform: none; }
+
