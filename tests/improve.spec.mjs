@@ -137,3 +137,31 @@ test('the Ministry list maps forms and ingredient names sensibly', async ({ page
   expect(r.ing).toEqual(['Amlodipine', 'Rosuvastatin', 'Paracetamol']);
   expect(r.metformin).toBe(3);
 });
+
+test('on a phone, a pay bar keeps the total and Checkout in reach', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await openTill(page);
+  await expect(page.locator('#payBar')).toBeHidden();
+  const id = await S(page, (s) => s.state.drugs.find((d) => d.price > 0 && !d.rx && s.sellable(d) > 2).id);
+  await page.locator(`#drugGrid .drug-card[data-id="${id}"] [data-add]`).click();
+  const bar = page.locator('#payBar');
+  await expect(bar).toBeVisible();
+  await expect(bar).toBeInViewport();
+  await expect(bar.locator('[data-pb-total]')).toHaveText(await page.locator('#tTotal').textContent());
+  // Other screens do not show it.
+  await page.locator('.nav-btn[data-view="customers"]').click();
+  await expect(bar).toBeHidden();
+  await page.locator('.nav-btn[data-view="sales"]').click();
+  await expect(bar).toBeVisible();
+  await bar.locator('[data-pb-pay]').click();
+  await expect(page.locator('.success-tick')).toBeVisible();
+  await page.locator('.modal-wrap [data-close]').last().click();
+  await expect(bar).toBeHidden();
+});
+
+test('on a desktop the pay bar never shows', async ({ page }) => {
+  await openTill(page);
+  await page.locator('#drugGrid .drug-card:not(.is-out) [data-add]').first().click();
+  await expect(page.locator('#cartList .cart-item')).toHaveCount(1);
+  await expect(page.locator('#payBar')).toBeHidden();
+});

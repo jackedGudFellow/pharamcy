@@ -235,6 +235,7 @@ function go(view) {
   document.documentElement.dataset.navDir = order.indexOf(view) < order.indexOf(ui.view) ? 'back' : 'fwd';
   transition(() => {
     ui.view = view;
+    if (view !== 'sales') $('#payBar').hidden = true; else renderCart();
     $$('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + view));
     translateStatic();
@@ -977,6 +978,23 @@ function clearWithUndo() {
   });
 }
 
+// On a phone the total and Checkout sit far below the cart. A bar above the
+// bottom menu keeps them in reach while there is something to sell.
+function renderPayBar(total) {
+  const bar = $('#payBar'); if (!bar) return;
+  const n = ui.cart.reduce((x, c) => x + c.qty, 0);
+  bar.hidden = !n || ui.view !== 'sales';
+  if (bar.hidden) return;
+  bar.querySelector('[data-pb-n]').textContent = `${n} ${t('units')}`;
+  bar.querySelector('[data-pb-total]').textContent = money(total);
+  bar.querySelector('[data-pb-pay]').textContent = t('checkout');
+  if (!bar.dataset.bound) {
+    bar.dataset.bound = '1';
+    bar.querySelector('[data-pb-pay]').addEventListener('click', () => $('#checkoutBtn').click());
+    bar.querySelector('[data-pb-cart]').addEventListener('click', () => $('.cart-foot')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  }
+}
+
 function undoLast() {
   const last = ui.history.pop(); if (!last) return;
   const line = ui.cart.find((c) => c.id === last.id); if (!line) return undoLast();
@@ -1071,6 +1089,7 @@ function renderCart(flashId) {
   // must not read a figure that is still on its way to the real total.
   $('#tSub').textContent = money(sub); $('#tCost').textContent = money(cost);
   $('#tProfit').textContent = money(sub - cost - disc); $('#tTotal').textContent = money(sub - disc);
+  renderPayBar(sub - disc);
   renderCustomerRow(sub - disc);
   const total = sub - disc;
   const cash = [total, ...[5000, 10000, 25000, 50000].filter((v) => v > total)].slice(0, 4);
