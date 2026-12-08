@@ -21,6 +21,18 @@ export function toast(msg, kind = 'info', ms = 2600, onClick) {
 }
 
 let modalStack = [];
+// A visible ".field > label" names its field for screen readers too. Dialogs
+// redraw their contents, so this runs again on every change.
+let fieldSeq = 0;
+export function linkLabels(root) {
+  for (const lab of root.querySelectorAll('.field > label:not([for])')) {
+    if (lab.querySelector('input, select, textarea')) continue;
+    const f = lab.parentElement.querySelector('input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea');
+    if (!f || f.getAttribute('aria-label')) continue;
+    if (!f.id) f.id = `fld-${++fieldSeq}`;
+    lab.htmlFor = f.id;
+  }
+}
 export function openModal({ title, body, footer = '', wide = false, onClose } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'modal-wrap';
@@ -33,6 +45,8 @@ export function openModal({ title, body, footer = '', wide = false, onClose } = 
   const bodyEl = $('.modal-body', wrap);
   if (typeof body === 'string') bodyEl.innerHTML = body; else if (body) bodyEl.appendChild(body);
   document.body.appendChild(wrap);
+  linkLabels(wrap);
+  new MutationObserver(() => linkLabels(wrap)).observe(bodyEl, { childList: true, subtree: true });
   requestAnimationFrame(() => wrap.classList.add('open'));
   // Once a dialog starts closing, clicks on it are swallowed while it fades out:
   // a double-click on "Return", "Receive delivery", "Save payment"… used to run

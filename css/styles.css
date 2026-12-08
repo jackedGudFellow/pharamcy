@@ -1173,3 +1173,19 @@ html.hide-till-fin .fin.till { display: none !important; }
   /* While walking someone to a drug, messages go to the top so they never cover the directions. */
   html:has(#view-pharmacy.guiding:not([aria-hidden="true"])) .toasts { bottom: auto; top: calc(10px + env(safe-area-inset-top, 0px)); }
 }
+
+@media (max-width: 760px) {
+  /* Inventory: the walk / locate / edit buttons stay at the edge of the card
+     while the wide table scrolls under them. */
+  #invTable tr > :last-child { position: sticky; inset-inline-end: 0; background: var(--surface); box-shadow: -8px 0 12px -8px rgba(0,0,0,.18); z-index: 1; white-space: nowrap; }
+  #invTable tr > :last-child > * { display: inline-flex; vertical-align: middle; }
+  #invTable td, #invTable th { padding: 8px 6px; }
+  #invTable td:first-child { white-space: normal; min-width: 120px; }
+  #invTable tr > :last-child .icon-btn { width: 36px; height: 36px; }
+  #invTable .stockbar { width: 40px; min-width: 0; }
+  #invTable td:nth-child(6) { white-space: normal; min-width: 58px; }
+  #invTable td:first-child { min-width: 104px; }
+  /* Name, stock, price and the buttons; barcode, place, cost, margin, expiry and
+     status are in the drug's detail window (tap the row). */
+  #invTable tr > :is(:nth-child(2), :nth-child(3), :nth-child(5), :nth-child(7), :nth-child(8), :nth-child(9)) { display: none; }
+}

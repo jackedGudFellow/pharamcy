@@ -25,7 +25,7 @@ export async function openReturn(sale) {
       ${acct > 0
         ? `<div class="margin-box" style="margin-top:12px;background:var(--warn-soft);color:var(--warn)"><small>${t('cashBack')}</small><div class="v" data-cash-back>${money(cash)}</div></div>
            <div class="note" style="margin-top:6px" data-off-account>${t('offAccount')}: <b>${money(acct)}</b> · ${t('refundTotal')} ${money(refund)}</div>`
-        : `<div class="margin-box" style="margin-top:12px;background:var(--warn-soft);color:var(--warn)"><small>${t('refundAmount')}</small><div class="v" data-cash-back>${money(refund)}</div></div>`}`;
+        : `<div class="margin-box" style="margin-top:12px;background:var(--warn-soft);color:var(--warn)"><small>${sale.method === 'card' ? `💳 ${t('refundToCard')}` : t('refundAmount')}</small><div class="v" data-cash-back>${money(refund)}</div></div>`}`;
   };
   draw();
   const m = openModal({ title: t('returnTitle'), body, footer: `<button class="btn ghost" data-close>${t('cancel')}</button><button class="btn primary" data-ok>${t('returnItems')}</button>` });

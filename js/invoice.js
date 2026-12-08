@@ -181,14 +181,14 @@ function lineRow(line, n) {
       </select>
       <span data-match-note>${status}</span>
     </td>
-    <td><input data-f="name" value="${esc(line.name || '')}" aria-label="${esc(t('invoiceDrug'))}" /></td>
-    <td><input data-f="barcode" value="${esc(line.barcode || '')}" inputmode="numeric" aria-label="${esc(t('invoiceBarcode'))}" /></td>
-    <td><input data-f="qty" type="number" min="0" step="1" value="${line.qty || ''}" aria-label="${esc(t('invoiceQty'))}" /></td>
-    <td><input data-f="cost" type="number" min="0" step="250" value="${line.cost || ''}" aria-label="${esc(t('invoiceUnitCost'))}" /></td>
-    <td><input data-f="batch" value="${esc(line.batch || '')}" aria-label="${esc(t('invoiceBatch'))}" /></td>
-    <td><input data-f="expiry" type="date" value="${esc(line.expiry || '')}" aria-label="${esc(t('invoiceExpiry'))}" /></td>
-    <td><input data-f="price" type="number" min="0" step="250" value="${line.price || ''}" aria-label="${esc(t('invoiceSalePrice'))}" /></td>
-    <td><button class="icon-btn invoice-remove" data-remove title="${esc(t('invoiceRemoveLine'))}" aria-label="${esc(t('invoiceRemoveLine'))}">✕</button></td>
+    <td data-label="${esc(t('invoiceDrug'))}"><input data-f="name" value="${esc(line.name || '')}" aria-label="${esc(t('invoiceDrug'))}" /></td>
+    <td data-label="${esc(t('invoiceBarcode'))}"><input data-f="barcode" value="${esc(line.barcode || '')}" inputmode="numeric" aria-label="${esc(t('invoiceBarcode'))}" /></td>
+    <td data-label="${esc(t('invoiceQty'))}"><input data-f="qty" type="number" min="0" step="1" value="${line.qty || ''}" aria-label="${esc(t('invoiceQty'))}" /></td>
+    <td data-label="${esc(t('invoiceUnitCost'))}"><input data-f="cost" type="number" min="0" step="250" value="${line.cost || ''}" aria-label="${esc(t('invoiceUnitCost'))}" /></td>
+    <td data-label="${esc(t('invoiceBatch'))}"><input data-f="batch" value="${esc(line.batch || '')}" aria-label="${esc(t('invoiceBatch'))}" /></td>
+    <td data-label="${esc(t('invoiceExpiry'))}"><input data-f="expiry" type="date" value="${esc(line.expiry || '')}" aria-label="${esc(t('invoiceExpiry'))}" /></td>
+    <td data-label="${esc(t('invoiceSalePrice'))}"><input data-f="price" type="number" min="0" step="250" value="${line.price || ''}" aria-label="${esc(t('invoiceSalePrice'))}" /></td>
+    <td class="invoice-remove-cell"><button class="icon-btn invoice-remove" data-remove title="${esc(t('invoiceRemoveLine'))}" aria-label="${esc(t('invoiceRemoveLine'))}">✕</button></td>
   </tr>`;
 }
 

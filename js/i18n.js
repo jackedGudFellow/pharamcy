@@ -607,6 +607,7 @@ const STR = {
   paymentAmount: ['Amount paid', 'المبلغ المدفوع'],
   payCash: ['Paid now', 'دفع الآن'],
   payCard: ['Card', 'بطاقة'],
+  refundToCard: ['Refund to the card', 'يُعاد إلى البطاقة'],
   cardSales: ['Card sales (not in the drawer)', 'مبيعات بالبطاقة (ليست في الدرج)'],
   payLater: ['Pay later', 'دفع آجل'],
   onAccount: ['on account', 'على الحساب'],
