@@ -676,6 +676,9 @@ const STR = {
   saleNotSavedTitle: ['Sale NOT saved', 'لم يتم حفظ البيع'],
   saleNotSaved: ['This device could not save the sale. It is still on screen, but closing or reloading the page would lose it. Free up space or close other tabs, then try again. Keep the money and the medicines aside until it is saved.', 'تعذّر على هذا الجهاز حفظ البيع. ما زال ظاهراً على الشاشة، لكن إغلاق الصفحة أو إعادة تحميلها سيفقده. أفرغ مساحة أو أغلق التبويبات الأخرى ثم حاول مجدداً. ضع المال والأدوية جانباً حتى يُحفظ.'],
   trySaveAgain: ['Try saving again', 'حاول الحفظ مجدداً'],
+  saleCleared: ['Sale cleared', 'تم مسح البيع'],
+  tapToUndo: ['tap here to undo', 'اضغط هنا للتراجع'],
+  discountOver: ['The discount is more than the bill: only the bill amount is taken off', 'الخصم أكبر من الفاتورة: يُخصم مبلغ الفاتورة فقط'],
   damagedTitle: ['Your saved data could not be read', 'تعذّرت قراءة بياناتك المحفوظة'],
   damagedBody: ['The data saved on this device appears to be damaged. Nothing has been deleted or overwritten: saving is paused until you choose what to do. The screen behind this message shows demo data, not yours.', 'يبدو أن البيانات المحفوظة على هذا الجهاز تالفة. لم يُحذف أو يُستبدل أي شيء: الحفظ متوقف حتى تختار ما تفعله. الشاشة خلف هذه الرسالة تعرض بيانات تجريبية وليست بياناتك.'],
   damagedHint: ['First download the damaged data and keep it. Then restore your latest backup from Settings, or start fresh. Starting fresh keeps a copy of the damaged data on this device.', 'نزّل البيانات التالفة أولاً واحتفظ بها. ثم استرجع آخر نسخة احتياطية من الإعدادات، أو ابدأ من جديد. البدء من جديد يحتفظ بنسخة من البيانات التالفة على هذا الجهاز.'],
@@ -859,7 +862,10 @@ export function searchDrugs(drugs, q, limit = 8) {
       else if (f.includes(nq)) score = Math.max(score, 60);
       else if (nq.length >= 4) {
         for (const w of f.split(' ')) {
-          const dist = lev(nq, w.slice(0, nq.length + 1));
+          // Typos often add or drop a letter early on ("amoxcilin"), which shifts
+          // the rest: compare against the word's start at a few lengths, not one.
+          let dist = 9;
+          for (let k = nq.length - 1; k <= nq.length + 2; k++) dist = Math.min(dist, lev(nq, w.slice(0, k)));
           if (dist <= (nq.length > 6 ? 2 : 1)) score = Math.max(score, 45 - dist * 10);
         }
       }

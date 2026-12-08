@@ -1101,3 +1101,14 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); ou
    receipt they can also be hidden for a counter screen customers can see. */
 html[data-role="cashier"] .fin,
 html.hide-till-fin .fin.till { display: none !important; }
+
+/* Cart warnings: compact titles that open on a tap, in an area that never
+   takes the cart's room; the lines they are about carry a marker. */
+.warnings { flex: none; max-height: 30vh; overflow-y: auto; }
+.warn-box { cursor: pointer; padding: 8px 12px; }
+.warn-box b::after { content: ' \25BE'; font-weight: 400; opacity: .7; }
+.warn-box.open b::after { content: ' \25B4'; }
+.warn-box .warn-more { display: none; }
+.warn-box.open .warn-more { display: block; }
+.cart-item.warned .ci-name::before { content: '\26A0  '; color: var(--danger); }
+#discount.over { outline: 2px solid var(--danger); color: var(--danger); }

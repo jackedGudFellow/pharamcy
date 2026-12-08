@@ -942,7 +942,7 @@ function addToCart(id, n = 1) {
 async function parkCurrent() {
   if (!ui.cart.length) { toast(t('emptyCart'), 'info'); return; }
   const meta = await askParkLabel(); if (!meta) return;
-  parkSale(ui.cart, { label: meta.label || undefined, customerId: ui.customerId || undefined, payLater: ui.payLater || undefined, discount: Number($('#discount').value) || undefined });
+  parkSale(ui.cart, { label: meta.label || undefined, customerId: ui.customerId || undefined, payLater: ui.payLater || undefined, discount: discountField() || undefined });
   clearSale();
   toast(t('parkedNow'), 'ok');
   renderCart(); renderParkedBar($('#parkedBar'));
@@ -951,7 +951,7 @@ async function parkCurrent() {
 
 function resumeParked(id) {
   // Whatever is in the cart now gets parked in its place, so nothing is lost.
-  const current = ui.cart.length ? { cart: ui.cart, customerId: ui.customerId, payLater: ui.payLater, discount: Number($('#discount').value) || 0 } : null;
+  const current = ui.cart.length ? { cart: ui.cart, customerId: ui.customerId, payLater: ui.payLater, discount: discountField() || 0 } : null;
   const p = takeParked(id); if (!p) return;
   if (current) parkSale(current.cart, { customerId: current.customerId || undefined, payLater: current.payLater || undefined, discount: current.discount || undefined });
   ui.cart = p.cart.map((c) => ({ ...c, qty: Math.min(c.qty, sellable(getDrug(c.id))) })).filter((c) => c.qty > 0);
@@ -960,6 +960,21 @@ function resumeParked(id) {
   $('#discount').value = p.discount || 0; $('#paidInput').value = '';
   toast(t('resumed'), 'ok');
   renderCart(); renderParkedBar($('#parkedBar'));
+}
+
+// "Clear" sits next to "Undo last": a slip used to throw the whole sale away.
+// It still clears at once (no extra question at a busy counter), and a tap on
+// the message brings the sale back.
+function clearWithUndo() {
+  if (!ui.cart.length) return;
+  const saved = { cart: ui.cart.map((c) => ({ ...c })), customerId: ui.customerId, payLater: ui.payLater, discount: $('#discount').value, history: [...ui.history] };
+  clearSale(); renderCart();
+  toast(`${t('saleCleared')} · ${t('tapToUndo')}`, 'info', 6000, () => {
+    if (ui.cart.length) return;   // a new sale was started meanwhile: leave it
+    ui.cart = saved.cart.filter((c) => getDrug(c.id)); ui.customerId = saved.customerId; ui.payLater = saved.payLater; ui.history = saved.history;
+    $('#discount').value = saved.discount || 0;
+    renderCart();
+  });
 }
 
 function undoLast() {
@@ -979,7 +994,7 @@ function saveDraft() {
     if (!ui.cart.length) { localStorage.removeItem(DRAFT); return; }
     localStorage.setItem(DRAFT, JSON.stringify({
       at: Date.now(), cart: ui.cart, history: ui.history, customerId: ui.customerId, payLater: ui.payLater,
-      discount: Number($('#discount').value) || 0, paid: $('#paidInput').value,
+      discount: discountField() || 0, paid: $('#paidInput').value,
     }));
   } catch (_) { /* storage unavailable */ }
 }
@@ -1030,6 +1045,24 @@ function renderCart(flashId) {
   allergies.forEach((w) => warns.unshift(`<div class="warn-box ${w.level} allergy" role="alert"><span class="warn-ic">⚠</span><div><b>${t('allergyAlert')}: ${esc(drugName(w.drug))}</b>${esc(cust.name)} — ${t('allergicTo')} <strong>${esc(w.allergy)}</strong>${w.via && w.via.toLowerCase() !== w.allergy.toLowerCase() ? ` (${t('contains')} ${esc(w.via)})` : ''}.${w.level === 'medium' ? ' ' + t('crossReact') : ''}<br><small>${t('checkAllergy')}</small></div></div>`));
   duplicateIngredients(ui.cart.map((c) => c.id)).forEach((x) => warns.push(`<div class="warn-box medium"><span class="warn-ic">⚠</span><div><b>${t('sameMedicineTwice')}: ${esc(drugName(x.drugs[0]))} + ${esc(drugName(x.drugs[1]))}</b>${t('bothContain')} ${esc(x.ingredient)} — ${t('doseRisk')}</div></div>`));
   $('#cartWarnings').innerHTML = warns.join('');
+  // Each warning shows its one-line title; the explanation opens on a tap. Full
+  // boxes stacked up and pushed the cart lines out of sight on a laptop screen.
+  $$('#cartWarnings .warn-box > div').forEach((div) => {
+    const more = document.createElement('span'); more.className = 'warn-more';
+    while (div.childNodes.length > 1) more.appendChild(div.childNodes[1]);
+    div.appendChild(more);
+    const box = div.parentElement; box.tabIndex = 0; box.setAttribute('aria-expanded', 'false');
+    const toggle = () => box.setAttribute('aria-expanded', String(box.classList.toggle('open')));
+    box.addEventListener('click', toggle);
+    box.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+  });
+  // Mark the cart lines a warning is about, so the pharmacist sees which ones.
+  const warned = new Set([
+    ...interactionsFor(ui.cart.map((c) => c.id)).flatMap((w) => w.drugs.map((d) => d.id)),
+    ...allergies.map((w) => w.drug.id),
+    ...duplicateIngredients(ui.cart.map((c) => c.id)).flatMap((x) => x.drugs.map((d) => d.id)),
+  ]);
+  $$('#cartList .cart-item').forEach((el) => el.classList.toggle('warned', warned.has(el.dataset.id)));
   const sub = ui.cart.reduce((s, c) => s + getDrug(c.id).price * c.qty, 0);
   const cost = ui.cart.reduce((s, c) => s + getDrug(c.id).cost * c.qty, 0);
   if (Number($('#discount').value) < 0) $('#discount').value = 0; // no negative discounts
@@ -1069,9 +1102,23 @@ function renderCustomerRow(total) {
 // Discount as entered, kept between 0 and the subtotal (a negative "discount"
 // used to work as a hidden surcharge).
 const cartSubtotal = () => ui.cart.reduce((s, c) => s + getDrug(c.id).price * c.qty, 0);
+// The discount box takes an amount ("2000") or a share of the bill ("10%").
+// Arabic digits and separators typed on an Arabic keyboard are accepted too.
+// What the person typed in the discount box ("2000" or "10%"), kept as typed.
+const discountField = () => { const v = $('#discount').value.trim(); return v && v !== '0' ? v : ''; };
+function parseDiscount(text, sub) {
+  const s = String(text ?? '').trim().replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[٫،,\s]/g, (c) => (c === '٫' ? '.' : '')).replace('٪', '%');
+  const pct = /^(\d+(?:\.\d+)?)\s*%$/.exec(s);
+  const raw = pct ? Math.round((sub * Math.min(100, Number(pct[1]))) / 100) : Math.round(Number(s) || 0);
+  return { amount: Math.max(0, Math.min(raw, sub)), over: !pct && raw > sub && sub > 0, pct: pct ? Number(pct[1]) : null };
+}
 function discountNow(sub = cartSubtotal()) {
-  const raw = Math.round(Number($('#discount').value) || 0);
-  return Math.max(0, Math.min(raw, sub));
+  const d = parseDiscount($('#discount').value, sub);
+  const box = $('#discount');
+  // Say so when the amount is more than the bill instead of silently capping it.
+  box.classList.toggle('over', d.over);
+  box.title = d.over ? t('discountOver') : d.pct !== null ? `${d.pct}% = ${money(d.amount)}` : '';
+  return d.amount;
 }
 // Discounts above this share of the bill need a confirmation (and a pharmacist
 // when staff logins are on), and every discount is written to the audit log.
@@ -1276,7 +1323,7 @@ function renderStock() {
     $('#availCount').textContent = list.length;
   } else $('#availCount').textContent = state.drugs.length;
   if (!avail) {
-    const sales = [...today.sales].reverse();
+    const sales = [...today.sales].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
     const locale = isAr() ? 'ar-IQ' : 'en-GB';
     $('#soldList').innerHTML = `<div class="sold-summary"><div><small>${t('revenue')}</small><b>${money(today.revenue)}</b></div><div class="fin till"><small>${t('cost')}</small><b>${money(today.cost)}</b></div><div class="fin till"><small>${t('profit')}</small><b style="color:var(--ok)">${money(today.profit)}</b></div></div>`
       + `<div class="find-sale"><input id="findSaleInput" placeholder="${t('findSale')}" /><button class="btn sm" id="findSaleBtn">${t('returnItems')}</button></div>`
@@ -1321,7 +1368,7 @@ function bindSales() {
   // Clear starts a fresh sale: items, customer, pay-later, discount and paid.
   // (It used to keep the customer and discount, so the next shopper's sale could
   // go on the previous customer's account.)
-  $('#clearCart').addEventListener('click', () => { clearSale(); renderCart(); });
+  $('#clearCart').addEventListener('click', clearWithUndo);
   $('#discount').addEventListener('input', () => renderCart());
   $('#quickCash').addEventListener('click', (e) => { const b = e.target.closest('[data-cash]'); if (b) { $('#paidInput').value = b.dataset.cash; renderCart(); } });
   $('#custRow').addEventListener('click', (e) => {
