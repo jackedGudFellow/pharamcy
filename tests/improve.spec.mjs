@@ -103,3 +103,37 @@ test('substitutes suit the same patient and the same kind of product', async ({ 
   expect(alt.kids).not.toContain('Panadol 500mg');                            // and no adult tablets for a child
   expect(alt.saline).not.toContain('Saline 0.9% 500ml');                       // a nose spray is not an IV bag
 });
+
+test('typing a drug name suggests products from the Ministry of Health list', async ({ page }) => {
+  await openTill(page);
+  await page.locator('#addDrugBtn').click();
+  await page.locator('.modal [name="name"]').fill('lipit');
+  const first = page.locator('.moh-suggest [data-moh="0"]');
+  await expect(first).toContainText('Lipitor');
+  await expect(page.locator('.moh-suggest')).toContainText('Ministry of Health');
+  await first.click();
+  await expect(page.locator('.moh-suggest')).toBeHidden();
+  await expect(page.locator('.modal [name="name"]')).toHaveValue(/^Lipitor/);
+  await expect(page.locator('.modal [name="generic"]')).toHaveValue('Atorvastatin');
+  expect(Number(await page.locator('.modal [name="price"]').inputValue())).toBeGreaterThan(0);
+  await expect(page.locator('[data-moh-price]')).toContainText('Ministry price');
+  await expect(page.locator('.modal [data-form="box"]')).toHaveClass(/on/);
+});
+
+test('the Ministry list maps forms and ingredient names sensibly', async ({ page }) => {
+  await openTill(page);
+  const r = await page.evaluate(async () => {
+    const m = await import('/js/moh.js');
+    const rows = await m.loadMoh();
+    return {
+      n: rows.length,
+      forms: ['Tablet', 'Syrup', 'Cream', 'Vial', 'Eye Drop', 'inhaler'].map(m.packForm),
+      ing: ['Amlodipine ( as besylate ) 5 mg tablet or capsule', 'Rosuvastatin 10mg coated Tablet', 'Paracetamol 500mg'].map(m.ingredientOf),
+      metformin: m.searchMoh(rows, 'metformin', 3).length,
+    };
+  });
+  expect(r.n).toBeGreaterThan(3000);
+  expect(r.forms).toEqual(['box', 'bottle', 'tube', 'pen', 'bottle', 'inhaler']);
+  expect(r.ing).toEqual(['Amlodipine', 'Rosuvastatin', 'Paracetamol']);
+  expect(r.metformin).toBe(3);
+});

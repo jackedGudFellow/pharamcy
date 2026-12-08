@@ -1,5 +1,6 @@
 // Add/edit drug form and drug detail dialog, both with a live 3D model.
 import { requirePharmacist, isCashier } from './staff.js';
+import { loadMoh, searchMoh, ingredientOf, packForm } from './moh.js';
 import { state, dayStart, addDrug, updateDrug, removeDrug, byBarcode, alternatives, status, daysToExpiry, locLabel, unitById, receiveStock, getDrug, forecast, writeOff, getSupplier, isExpired } from './store.js';
 import { t, money, drugName, formName, FORM_KEYS, unitName, isAr } from './i18n.js';
 import { openModal, esc, toast, confirmBox, $ } from './ui.js';
@@ -138,7 +139,7 @@ export function openDrugForm(opts = {}) {
     ${opts.prefill ? `<div class="note" style="margin-bottom:12px">${esc(t('prefilled'))}</div>` : ''}
     <div class="form-grid">
       <div class="fields">
-        <div class="field"><label>${t('name')} *</label><input name="name" value="${esc(d.name)}" placeholder="Panadol 500mg" /></div>
+        <div class="field moh-field"><label>${t('name')} *</label><input name="name" value="${esc(d.name)}" placeholder="${t('nameHint')}" autocomplete="off" aria-autocomplete="list" aria-controls="mohSuggest" /><div class="moh-suggest" id="mohSuggest" role="listbox" hidden></div></div>
         <div class="field"><label>${t('nameAr')}</label><input name="nameAr" dir="rtl" value="${esc(d.nameAr)}" placeholder="بنادول ٥٠٠ ملغ" /></div>
         <div class="field"><label>${t('generic')}</label><input name="generic" value="${esc(d.generic)}" placeholder="Paracetamol" /></div>
         <div class="field"><label>${t('category')}</label><input name="category" list="catList" value="${esc(d.category)}" /><datalist id="catList">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></div>
@@ -153,7 +154,7 @@ export function openDrugForm(opts = {}) {
             <button type="button" class="link-btn" data-nophoto ${d.photo ? '' : 'hidden'}>${t('removePhoto')}</button>
             <div style="color:var(--muted);font-size:12px;margin-top:4px">${t('photoHint')}</div></div></div></div>
         <div class="field"><label>${t('cost')} (IQD) *</label><input name="cost" type="number" min="0" step="250" value="${esc(d.cost)}" /></div>
-        <div class="field"><label>${t('price')} (IQD) *</label><input name="price" type="number" min="0" step="250" value="${esc(d.price)}" /></div>
+        <div class="field"><label>${t('price')} (IQD) *</label><input name="price" type="number" min="0" step="250" value="${esc(d.price)}" /><small class="moh-price" data-moh-price hidden></small></div>
         ${editing && d.batches?.length > 1 ? `<div class="field full note">${t('stockEditNote')}</div>` : ''}
         <div class="field"><label>${t('stock')}</label><input name="qty" type="number" min="0" value="${esc(d.qty)}" /></div>
         <div class="field"><label>${t('minStock')}</label><input name="minStock" type="number" min="0" value="${esc(d.minStock)}" /></div>
@@ -218,6 +219,7 @@ export function openDrugForm(opts = {}) {
 
   setTimeout(() => { f('name').focus(); makeViewer(body.querySelector('[data-preview]'), (v) => { if (closed) { v.dispose(); return; } viewer = v; refresh(); }); }, 60);
   body.addEventListener('input', refresh);
+  bindMohLookup(body, f, d, (form) => body.querySelectorAll('[data-form]').forEach((x) => x.classList.toggle('on', x.dataset.form === form)), refresh);
   body.querySelectorAll('[data-form]').forEach((b) => b.addEventListener('click', () => {
     d.form = b.dataset.form; body.querySelectorAll('[data-form]').forEach((x) => x.classList.toggle('on', x === b)); refresh();
   }));
@@ -386,4 +388,51 @@ export async function openWriteOff(drug, batchId, after) {
     writeOff(drug.id, b.id, q, m.body.querySelector('[name=r]').value);
     toast(`${t('writtenOff')} · ${q} · ${money(q * drug.cost)}`, 'ok'); m.close(); after?.();
   });
+}
+
+// Typing a name suggests matching products from the Ministry of Health's list;
+// picking one fills the brand, active ingredient, pack shape and the Ministry
+// price (as the selling price when none is set yet, and always as a reference).
+function bindMohLookup(body, f, d, markForm, refresh) {
+  const box = body.querySelector('#mohSuggest'), hint = body.querySelector('[data-moh-price]');
+  let rows = [], timer = 0, shown = [];
+  const close = () => { box.hidden = true; box.innerHTML = ''; f('name').setAttribute('aria-expanded', 'false'); };
+  const pick = (r) => {
+    f('name').value = r.trade;
+    if (!f('generic').value.trim()) f('generic').value = ingredientOf(r.generic);
+    d.form = packForm(r.form); markForm(d.form);
+    if (!Number(f('price').value)) f('price').value = r.price;
+    hint.hidden = false;
+    hint.textContent = `${t('mohPrice')}: ${money(r.price)} · ${r.pack} · ${r.company}`;
+    close(); refresh(); f('generic').focus();
+  };
+  f('name').addEventListener('input', () => {
+    clearTimeout(timer);
+    const q = f('name').value;
+    if (q.trim().length < 3) { close(); return; }
+    timer = setTimeout(async () => {
+      try { rows = await loadMoh(); } catch (_) { close(); return; }   // offline: the form works as before
+      if (f('name').value !== q) return;
+      shown = searchMoh(rows, q);
+      if (!shown.length) { close(); return; }
+      box.innerHTML = `<div class="moh-head">${t('mohList')}</div>` + shown.map((r, i) => `<button type="button" role="option" data-moh="${i}">
+        <b>${esc(r.trade)}</b><small>${esc(r.generic)} · ${esc(r.company)} · ${esc(r.pack)} ${esc(r.form)}</small><span>${money(r.price)}</span></button>`).join('');
+      box.hidden = false; f('name').setAttribute('aria-expanded', 'true');
+    }, 150);
+  });
+  box.addEventListener('mousedown', (e) => e.preventDefault());       // keep focus in the name field
+  box.addEventListener('click', (e) => { const b = e.target.closest('[data-moh]'); if (b) pick(shown[Number(b.dataset.moh)]); });
+  f('name').addEventListener('keydown', (e) => {
+    if (box.hidden) return;
+    const btns = [...box.querySelectorAll('[data-moh]')];
+    if (e.key === 'ArrowDown') { e.preventDefault(); btns[0]?.focus(); }
+    if (e.key === 'Escape') { e.stopPropagation(); close(); }
+  });
+  box.addEventListener('keydown', (e) => {
+    const btns = [...box.querySelectorAll('[data-moh]')], i = btns.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); btns[Math.min(btns.length - 1, i + 1)]?.focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); (i <= 0 ? f('name') : btns[i - 1]).focus(); }
+    if (e.key === 'Escape') { e.stopPropagation(); close(); f('name').focus(); }
+  });
+  f('name').addEventListener('blur', () => setTimeout(() => { if (!box.contains(document.activeElement)) close(); }, 150));
 }
