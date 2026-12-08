@@ -90,3 +90,16 @@ test('a discount can be typed as a percentage, and too big an amount is flagged'
   await page.locator('#discount').fill('0');
   await expect(page.locator('#discount')).not.toHaveClass(/over/);
 });
+
+test('substitutes suit the same patient and the same kind of product', async ({ page }) => {
+  await openTill(page);
+  const alt = await S(page, (s) => {
+    const by = (n) => s.state.drugs.find((d) => d.name === n);
+    const names = (n) => s.alternatives(by(n)).map((d) => d.name);
+    return { panadol: names('Panadol 500mg'), extra: names('Panadol Extra'), kids: names('Panadol Kids Syrup'), saline: names('Otrivin Saline Spray') };
+  });
+  expect(alt.panadol.slice(0, 2)).toContain('Adol 500mg');                     // closest match first
+  for (const bad of ['Calpol Infant Suspension', 'Panadol Kids Syrup']) { expect(alt.panadol).not.toContain(bad); expect(alt.extra).not.toContain(bad); }
+  expect(alt.kids).not.toContain('Panadol 500mg');                            // and no adult tablets for a child
+  expect(alt.saline).not.toContain('Saline 0.9% 500ml');                       // a nose spray is not an IV bag
+});

@@ -982,8 +982,22 @@ export function status(drug) {
   return 'ok';
 }
 
+// Same active ingredient is not enough on its own: an infant syrup is not a
+// substitute for an adult tablet. Children's products are only offered for
+// children's products (and the reverse), stock that is only expired does not
+// count, and the closest match (same kind of pack, same strength) comes first.
+const PAEDIATRIC = /\b(infant|infants|baby|babies|child|children|kids?|paediatric|pediatric|junior)\b|اطفال|أطفال|رضع/i;
+const LIQUID = new Set(['bottle', 'syrup', 'drops', 'spray']);
+const strengthOf = (d) => { const m = /(\d+(?:\.\d+)?)\s*(mg|mcg|g|ml|iu|%)/i.exec(d.name || ''); return m ? m[1] + m[2].toLowerCase() : ''; };
+export const isPaediatric = (d) => PAEDIATRIC.test(`${d.name || ''} ${d.nameAr || ''} ${d.category || ''}`);
 export function alternatives(drug) {
-  return state.drugs.filter((x) => x.id !== drug.id && x.ingredientKey && x.ingredientKey === drug.ingredientKey && x.qty > 0);
+  const kid = isPaediatric(drug), liquid = LIQUID.has(drug.form), strength = strengthOf(drug);
+  return state.drugs
+    .filter((x) => x.id !== drug.id && x.ingredientKey && x.ingredientKey === drug.ingredientKey && sellable(x) > 0 && isPaediatric(x) === kid
+      && (x.form === 'spray') === (drug.form === 'spray'))
+    .map((x) => ({ x, score: (LIQUID.has(x.form) === liquid ? 2 : 0) + (strength && strengthOf(x) === strength ? 1 : 0) }))
+    .sort((a, b) => b.score - a.score)
+    .map((o) => o.x);
 }
 
 export function interactionsFor(ids) {
