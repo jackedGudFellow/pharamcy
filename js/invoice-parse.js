@@ -412,13 +412,19 @@ export function mergeInvoices(latin, arabic, names) {
   return names ? takeNames(merged, names) : merged;
 }
 // Names from the Arabic-only pass, where they hold more Arabic than what the
-// mixed passes read. Lines are paired by barcode when both have one, else by
-// position when both passes found the same number of lines.
+// mixed passes read. A name is only taken from a line that is plainly the same
+// line: the same barcode, or the same quantity, cost or price. Pairing by
+// position alone once put one drug's name on another drug's line.
 function takeNames(inv, names) {
-  const sameCount = names.lines.length === inv.lines.length;
-  const lines = inv.lines.map((l, i) => {
-    const byCode = l.barcode && names.lines.find((n) => n.barcode && n.barcode === l.barcode);
-    const other = byCode || (sameCount ? names.lines[i] : null);
+  const same = (x, y) => Number(x) > 0 && Number(x) === Number(y);
+  const used = new Set();
+  const lines = inv.lines.map((l) => {
+    const codes = [l.barcode, ...(l.codes || [])].filter(Boolean);
+    const pick = (fn) => names.lines.find((n) => !used.has(n) && fn(n));
+    const other = pick((n) => n.barcode && codes.includes(n.barcode))
+      || pick((n) => [['qty', 'qty'], ['cost', 'cost'], ['price', 'price']].filter(([k]) => same(n[k], l[k])).length >= 2);
+    if (other) used.add(other);
+    if (other?.barcode && String(other.barcode).length >= 8 && !(l.codes || []).includes(other.barcode)) l = { ...l, codes: [...(l.codes || []), other.barcode] };
     const name = String(other?.name || '').replace(/[\u200e\u200f]/g, '').trim();
     return other && arabicCount(name) >= 3 && arabicCount(name) > arabicCount(l.name) ? { ...l, name } : l;
   });
@@ -432,7 +438,11 @@ function mergeTwo(latin, arabic) {
   const baseLines = base.lines.length ? base.lines : other.lines;
   const lines = baseLines.map((a, i) => {
     const b = other.lines[i] || {};
+    // Every pass's reading of the barcode is kept: one misread digit in the
+    // chosen pass must not hide a drug the other pass read correctly.
+    const codes = [...new Set([a.barcode, b.barcode, ...(a.codes || []), ...(b.codes || [])].map((c) => String(c || '')).filter((c) => c.length >= 8))];
     return {
+      codes,
       name: arabicInvoice && arabicCount(b.name) > arabicCount(a.name) ? b.name : (a.name || b.name || ''),
       barcode: String(a.barcode || '').length >= 8 ? a.barcode : (String(b.barcode || '').length >= 8 ? b.barcode : (a.barcode || b.barcode || '')),
       qty: a.qty || b.qty || 0,

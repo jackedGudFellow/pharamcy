@@ -139,9 +139,14 @@ function openInvoiceDetail(id) {
 const fold = (s) => norm(String(s || '')).replace(/[^\w\u0600-\u06ff]+/g, ' ').trim();
 
 function matchFor(line) {
-  if (line.barcode) {
-    const exact = byBarcode(line.barcode);
-    if (exact) return { drug: exact, how: 'barcode', score: 100 };
+  for (const code of [line.barcode, ...(line.codes || [])]) {
+    if (!code) continue;
+    const exact = byBarcode(code);
+    if (exact) {
+      // The matched reading becomes the line's barcode, so booking finds it too.
+      if (code !== line.barcode) line.barcode = code;
+      return { drug: exact, how: 'barcode', score: 100 };
+    }
   }
   const q = fold(line.name);
   if (q.length < 3) return { drug: null, how: '', score: 0 };
