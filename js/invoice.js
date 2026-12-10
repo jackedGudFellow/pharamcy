@@ -138,7 +138,7 @@ function openInvoiceDetail(id) {
 // ---------- review ----------
 const fold = (s) => norm(String(s || '')).replace(/[^\w\u0600-\u06ff]+/g, ' ').trim();
 
-function matchFor(line) {
+export function matchFor(line) {
   for (const code of [line.barcode, ...(line.codes || [])]) {
     if (!code) continue;
     const exact = byBarcode(code);
@@ -156,6 +156,18 @@ function matchFor(line) {
     return n === q || (q.length >= 4 && n.includes(q)) || (n.length >= 4 && q.includes(n));
   });
   if (strong) return { drug: strong, how: 'name', score: 70 };
+  // OCR often gets the drug's word right and a digit of the strength wrong
+  // ("بروفين ٠٠ ملغ" for "بروفين ٤٠٠ ملغ"). A word of four or more letters that
+  // names exactly one drug is a match by name; the row says so for a check.
+  const words = q.split(/\s+/).filter((w) => w.length >= 4 && /[a-z\u0621-\u064a]/.test(w) && !/\d/.test(w));
+  for (const w of words) {
+    const hits = state.drugs.filter((d) => fold(`${d.name} ${d.nameAr || ''}`).split(/\s+/).includes(w));
+    if (hits.length === 1) return { drug: hits[0], how: 'name', score: 60 };
+    // Several drugs share the word (a tablet and its syrup): the one whose
+    // current cost or price is the line's.
+    const same = hits.filter((d) => (Number(line.cost) > 0 && d.cost === Number(line.cost)) || (Number(line.price) > 0 && d.price === Number(line.price)));
+    if (same.length === 1) return { drug: same[0], how: 'name', score: 55 };
+  }
   return { drug: null, how: '', score: 0 };
 }
 

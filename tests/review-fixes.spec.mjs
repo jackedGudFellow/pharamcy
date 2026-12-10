@@ -106,3 +106,22 @@ test('the bulk price editor writes each change to the drug price history', async
   expect(h.added).toBe(1);
   expect(h.last.price - h.last.oldPrice).toBe(250);
 });
+
+// Readings the CI machine's OCR produced for the Arabic sample: the barcode
+// lost (just "5") and one digit of the strength missing. The drug word plus
+// the line's cost still finds Brufen 400mg (not its syrup); an unknown word
+// finds nothing.
+test('an invoice line with a lost barcode still matches by its drug word and cost', async ({ page }) => {
+  await openTill(page);
+  const r = await page.evaluate(async () => {
+    const { matchFor } = await import('/js/invoice.js');
+    const m = (line) => { const x = matchFor(line); return x.drug ? `${x.drug.id}:${x.how}` : 'none'; };
+    return [
+      m({ name: 'بروفين ٠٠ ملغ', barcode: '5', qty: 10, cost: 2000, price: 3000 }),
+      m({ name: 'بروفين ٠٠ ملغ', barcode: '5', qty: 10, cost: 0, price: 0 }),
+      m({ name: 'نزينترا ٠١ ملغ', barcode: '6291109999998', qty: 5, cost: 4500, price: 6000 }),
+      m({ name: 'x', barcode: '5000456012345', codes: ['5000456012345'], qty: 1, cost: 1, price: 1 }),
+    ];
+  });
+  expect(r).toEqual(['d04:name', 'none', 'none', 'd04:barcode']);
+});
