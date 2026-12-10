@@ -41,28 +41,108 @@ function readLS() {
 }
 const reqDone = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
+// ---------- history in monthly pieces ----------
+// Sales and the audit trail grow every day. Rewriting all of them on every
+// sale made each save slower as the months went by, so they are stored as one
+// record per month ("sales:2026-12", "audit:2026-12"). A save writes only the
+// months that changed; the rest of the state is one small record as before.
+const CHUNKED = ['sales', 'audit'];
+const monthOf = (x) => (typeof x?.at === 'string' && /^\d{4}-\d{2}/.test(x.at) ? x.at.slice(0, 7) : 'none');
+const chunkKey = (list, x) => `${list}:${monthOf(x)}`;
+const isChunkKey = (k) => typeof k === 'string' && CHUNKED.some((l) => k.startsWith(l + ':'));
+const tag = (x) => (x ? x.id || x.at || '' : '');
+const chunkSig = (rows) => `${rows.length}|${tag(rows[0])}|${tag(rows[rows.length - 1])}`;
+let savedChunks = new Map(); // chunk key -> signature as last written
+let dirtyChunks = new Set(); // chunk keys whose rows changed in place since the last write
+let allChunksDirty = false;
+function groupChunks(list, rows) {
+  const out = new Map();
+  for (const r of rows || []) { const k = chunkKey(list, r); if (!out.has(k)) out.set(k, []); out.get(k).push(r); }
+  return out;
+}
+// A sale or audit line changed in place (a refund marks its sale, a synced
+// edit replaces one). New rows change the month's signature by themselves.
+export function markChanged(list, row) { if (row) dirtyChunks.add(chunkKey(list, row)); }
+const markAllChunks = () => { allChunksDirty = true; };
+
+// ---------- sync bookkeeping ----------
+// What this device last sent and received (sync.js) is saved in the same
+// IndexedDB transaction as the data it describes. Kept apart, a save that
+// failed or a tab that closed between the two left the bookkeeping ahead of
+// the data, and the next sync read the missing records as deleted and removed
+// them for every till.
+let syncMeta = null, syncDirty = false, legacySyncKey = false;
+const LEGACY_SYNC = 'pharmacy3d.sync';
+export const savedSyncMeta = () => syncMeta;
+// Every change to the bookkeeping goes through here before the next await, so
+// whichever save runs next carries it together with the data it describes.
+export function setSyncMeta(m) { syncMeta = m; syncDirty = true; persist(); }
+
 async function readSaved() {
   try {
     db = await openDB();
     const tx = db.transaction([MAIN, PHOTOS]);
-    const [data, keys, photos] = await Promise.all([
+    const [data, mainKeys, sync, keys, photos] = await Promise.all([
       reqDone(tx.objectStore(MAIN).get('state')),
+      reqDone(tx.objectStore(MAIN).getAllKeys()),
+      reqDone(tx.objectStore(MAIN).get('sync')),
       reqDone(tx.objectStore(PHOTOS).getAllKeys()),
       reqDone(tx.objectStore(PHOTOS).getAll()),
     ]);
     if (data) {
       savedPhotos = new Map(keys.map((k, i) => [k, photos[i]]));
       if (Array.isArray(data.drugs)) data.drugs.forEach((d) => { const p = d && savedPhotos.get(d.id); if (p) d.photo = p; });
+      const ck = mainKeys.filter(isChunkKey).sort();
+      if (ck.length && typeof data === 'object') {
+        const t2 = db.transaction([MAIN]);
+        const rows = await Promise.all(ck.map((k) => reqDone(t2.objectStore(MAIN).get(k))));
+        const fromChunks = Object.fromEntries(CHUNKED.map((l) => [l, []]));
+        ck.forEach((k, i) => {
+          const list = k.slice(0, k.indexOf(':'));
+          if (Array.isArray(rows[i])) { fromChunks[list].push(...rows[i]); savedChunks.set(k, chunkSig(rows[i])); }
+        });
+        // Normally the months are the whole history. If an older copy of the app
+        // saved after them (it keeps sales inside the main record), keep both:
+        // rows from either place, the months' copy of any row in both.
+        for (const l of CHUNKED) {
+          const inline = data.chunked ? [] : (Array.isArray(data[l]) ? data[l] : []);
+          if (!inline.length) { data[l] = fromChunks[l]; continue; }
+          const seen = new Set(fromChunks[l].map((r) => tag(r) + '|' + (r?.at || '')));
+          data[l] = [...fromChunks[l], ...inline.filter((r) => !seen.has(tag(r) + '|' + (r?.at || '')))].sort((a, b) => (String(a?.at) < String(b?.at) ? -1 : 1));
+          markAllChunks();
+        }
+      }
+      // No month saved yet (an empty till) still means an empty list, not none.
+      if (data.chunked) for (const l of CHUNKED) if (!Array.isArray(data[l])) data[l] = [];
+      delete data.chunked;
+      if (sync && typeof sync === 'object') syncMeta = sync;
       // A session that could not open IndexedDB saved to localStorage instead.
       // If that copy is newer, it is the real one: take it (it then moves to IndexedDB).
       const ls = readLS();
-      if (ls && ls.ok && ls.data?.savedAt && (!data.savedAt || ls.data.savedAt > data.savedAt)) return { data: ls.data, from: 'ls' };
+      if (ls && ls.ok && ls.data?.savedAt && (!data.savedAt || ls.data.savedAt > data.savedAt)) {
+        if (ls.data.sync) syncMeta = ls.data.sync;
+        delete ls.data.sync;
+        savedChunks = new Map();
+        return { data: ls.data, from: 'ls' };
+      }
       return { data, from: 'idb' };
     }
   } catch (err) { db = null; console.warn('IndexedDB unavailable, using localStorage', err); }
   const ls = readLS();
+  if (ls?.ok && ls.data?.sync) { syncMeta = ls.data.sync; delete ls.data.sync; }
   if (ls) return ls.ok ? { data: ls.data, from: 'ls' } : { data: ls.raw, from: 'ls', unreadable: true };
   return null;
+}
+// Older versions kept the sync bookkeeping in localStorage. Taken once, then
+// removed after it has been saved next to the data.
+function readLegacySync() {
+  if (syncMeta) return;
+  try {
+    const raw = localStorage.getItem(LEGACY_SYNC);
+    if (!raw) return;
+    const m = JSON.parse(raw);
+    if (m && typeof m === 'object') { syncMeta = m; syncDirty = true; legacySyncKey = true; }
+  } catch (_) { /* unreadable: start without it */ }
 }
 
 let loadedFrom = null;
@@ -264,6 +344,7 @@ export async function takeOverTab() {
 }
 
 export const state = await load();
+readLegacySync();
 migrate();
 // Data saved by older versions in localStorage moves to IndexedDB once.
 if (db && loadedFrom === 'ls' && tab.owner && !damaged) {
@@ -294,7 +375,7 @@ function migrate() {
 // Everything except settings is part of a backup snapshot.
 export function snapshot() {
   return {
-    drugs: state.drugs, sales: state.sales, settings: state.settings, audit: state.audit.slice(-AUDIT_KEEP), customers: state.customers,
+    drugs: state.drugs, sales: state.sales, settings: state.settings, audit: state.audit, customers: state.customers,
     ledger: state.ledger, suppliers: state.suppliers, orders: state.orders, writeoffs: state.writeoffs, layout: state.layout,
     parked: state.parked || [], staff: state.staff || [], closings: state.closings || [], invoices: state.invoices || [],
   };
@@ -312,7 +393,26 @@ async function writeNow() {
   if (!tab.owner) return; // read-only tab: another tab is the till
   if (damaged) return;    // unreadable saved data is waiting for a decision: never write over it
   const snap = snapshot();
-  if (!db) { localStorage.setItem(KEY, JSON.stringify({ ...snap, savedAt: new Date().toISOString() })); lastSaveError = null; return; }
+  const metaNow = syncDirty, legacyNow = legacySyncKey;
+  if (!db) {
+    syncDirty = false;
+    try { localStorage.setItem(KEY, JSON.stringify({ ...snap, savedAt: new Date().toISOString(), ...(syncMeta ? { sync: syncMeta } : {}) })); }
+    catch (e) { if (metaNow) syncDirty = true; throw e; }
+    lastSaveError = null; return;
+  }
+  // Months to write: new or changed ones (their signature differs, or a row in
+  // them changed in place). Months that no longer hold anything are deleted.
+  const dirtyNow = dirtyChunks, allNow = allChunksDirty;
+  dirtyChunks = new Set(); allChunksDirty = false; syncDirty = false;
+  const chunkPuts = [], chunkSigs = new Map();
+  for (const list of CHUNKED) {
+    for (const [k, rows] of groupChunks(list, snap[list])) {
+      const sig = chunkSig(rows);
+      chunkSigs.set(k, sig);
+      if (allNow || dirtyNow.has(k) || savedChunks.get(k) !== sig) chunkPuts.push([k, rows]);
+    }
+  }
+  const chunkGone = [...savedChunks.keys()].filter((k) => !chunkSigs.has(k));
   const changed = [], keep = new Set(), invoiceKeys = new Set();
   const drugs = snap.drugs.map(({ photo, ...d }) => {
     if (photo) { keep.add(d.id); if (savedPhotos.get(d.id) !== photo) changed.push([d.id, photo]); }
@@ -323,12 +423,30 @@ async function writeNow() {
   // Photo keys are drug ids and invoice photo keys. Anything else is gone: the
   // drug was deleted or the invoice no longer lists the photo.
   const gone = [...savedPhotos.keys()].filter((k) => !keep.has(k) && !invoiceKeys.has(k));
-  const tx = db.transaction([MAIN, PHOTOS], 'readwrite');
-  tx.objectStore(MAIN).put({ ...snap, drugs, savedAt: new Date().toISOString() }, 'state');
-  const ps = tx.objectStore(PHOTOS);
-  changed.forEach(([k, v]) => ps.put(v, k));
-  gone.forEach((k) => ps.delete(k));
-  await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = tx.onabort = () => rej(tx.error); });
+  try {
+    const tx = db.transaction([MAIN, PHOTOS], 'readwrite');
+    const ms = tx.objectStore(MAIN);
+    const { sales: _s, audit: _a, ...rest } = snap;
+    ms.put({ ...rest, drugs, chunked: 1, savedAt: new Date().toISOString() }, 'state');
+    chunkPuts.forEach(([k, rows]) => ms.put(rows, k));
+    chunkGone.forEach((k) => ms.delete(k));
+    // Same transaction: the bookkeeping is on disk exactly when the data is.
+    if (syncMeta && (metaNow || allNow)) ms.put(syncMeta, 'sync');
+    const ps = tx.objectStore(PHOTOS);
+    changed.forEach(([k, v]) => ps.put(v, k));
+    gone.forEach((k) => ps.delete(k));
+    await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = tx.onabort = () => rej(tx.error); });
+  } catch (e) {
+    // Nothing of this save landed: write the same months and bookkeeping next time.
+    dirtyNow.forEach((k) => dirtyChunks.add(k));
+    chunkPuts.forEach(([k]) => dirtyChunks.add(k));
+    if (allNow) allChunksDirty = true;
+    if (metaNow) syncDirty = true;
+    throw e;
+  }
+  chunkPuts.forEach(([k]) => savedChunks.set(k, chunkSigs.get(k)));
+  chunkGone.forEach((k) => savedChunks.delete(k));
+  if (legacyNow) { legacySyncKey = false; try { localStorage.removeItem(LEGACY_SYNC); } catch (_) { /* */ } }
   changed.forEach(([k, v]) => savedPhotos.set(k, v));
   for (const [k, v] of pendingInvoicePhotos) if (savedPhotos.get(k) === v) pendingInvoicePhotos.delete(k);
   gone.forEach((k) => savedPhotos.delete(k));
@@ -353,7 +471,14 @@ export function retrySave() { persist(); return savedOk(); }
 
 let velCache = null;
 export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
-export function emit(type, payload) { dataVersion++; velCache = null; persist(); listeners.forEach((fn) => fn(type, payload)); }
+export function emit(type, payload) {
+  dataVersion++; velCache = null;
+  if (type === 'reset') markAllChunks();
+  else if (type === 'sale' && payload) markChanged('sales', payload);
+  persist(); listeners.forEach((fn) => fn(type, payload));
+}
+// Bumped on every change: lets sync skip work when nothing changed.
+export const changeCount = () => dataVersion;
 
 // Who is doing things: the signed-in staff member if logins are on, else the name in Settings.
 let actor = null;
@@ -362,7 +487,8 @@ export const currentUser = () => actor;
 const who = () => actor?.name || state.settings.staff || '';
 function log(action, detail) {
   state.audit.push({ at: new Date().toISOString(), action, detail, by: who() });
-  if (state.audit.length > AUDIT_KEEP) state.audit.splice(0, state.audit.length - AUDIT_KEEP);
+  // Trimmed in batches, so a full trail does not rewrite every month on each line.
+  if (state.audit.length > AUDIT_KEEP + 500) state.audit.splice(0, state.audit.length - AUDIT_KEEP);
 }
 
 export const getDrug = (id) => state.drugs.find((x) => x.id === id);
@@ -560,7 +686,10 @@ export function refundToAccount(sale, amount) {
 }
 
 export function refundSale(saleId, lines, reason = '') {
-  const sale = getSale(saleId); if (!sale) return null;
+  const orig = getSale(saleId); if (!orig) return null;
+  // Work on a copy and swap it in at the end: a stored sale is never changed in
+  // place, so sync can trust that an unchanged object needs no new upload.
+  const sale = { ...orig, returned: { ...(orig.returned || {}) } };
   const factor = sale.total + (sale.discount || 0) ? sale.total / (sale.total + (sale.discount || 0)) : 1;
   const items = [];
   for (const { id, qty } of lines) {
@@ -580,10 +709,13 @@ export function refundSale(saleId, lines, reason = '') {
       if (left > 0) d.batches[0] ? (d.batches[0].qty += left) : d.batches.push({ id: uid('b'), batch: 'RET', expiry: '', qty: left });
       derive(d);
     }
-    (sale.returned ||= {})[id] = returnedQty(sale, id) + q;
+    sale.returned[id] = returnedQty(sale, id) + q;
     items.push({ id, name: it.name, qty: -q, price: Math.round(it.price * factor), cost: it.cost });
   }
   if (!items.length) return null;
+  const at = state.sales.indexOf(orig);
+  if (at >= 0) state.sales[at] = sale;
+  markChanged('sales', sale);
   const limit = refundLimit(sale);
   let total = items.reduce((s, i) => s + i.price * i.qty, 0);
   const rounding = Math.max(0, -total - limit);
@@ -639,9 +771,15 @@ export function payOutCredit(customerId, amount) {
   emit('customers');
   return a;
 }
+// A customer who still owes money (or is owed store credit) cannot be deleted:
+// the balance would vanish from "total owed" with no trace. Settle it first.
 export function removeCustomer(id) {
-  state.customers = state.customers.filter((c) => c.id !== id);
+  const c = getCustomer(id); if (!c) return false;
+  if (Math.round(balanceOf(id)) !== 0) return false;
+  state.customers = state.customers.filter((x) => x.id !== id);
+  log('customer-delete', c.name || id);
   emit('customers');
+  return true;
 }
 
 // ---------- suppliers & orders ----------
@@ -718,9 +856,30 @@ function stageInvoicePhotos(id, photos) {
   return keys;
 }
 
+// Prices an invoice would set that deserve a second look before booking. A
+// misread "2,500" for "25,000" used to change the shelf price without a word.
+// Returns [{ line, name, kind: 'cost'|'price'|'loss', from, to }].
+export const PRICE_JUMP = 0.3; // more than 30% up or down
+export function invoicePriceChecks(lines) {
+  const out = [];
+  const jump = (from, to) => from > 0 && to > 0 && Math.abs(to - from) / from > PRICE_JUMP;
+  (lines || []).forEach((l, line) => {
+    if (l.skip || !(Number(l.qty) > 0)) return;
+    const drug = (l.drugId && getDrug(l.drugId)) || (l.barcode && byBarcode(l.barcode)) || null;
+    const cost = Math.max(0, Number(l.cost) || 0), price = Math.max(0, Number(l.price) || 0);
+    const name = drug?.name || l.name || l.barcode || '';
+    if (drug && jump(drug.cost, cost)) out.push({ line, name, kind: 'cost', from: drug.cost, to: cost });
+    if (drug && jump(drug.price, price)) out.push({ line, name, kind: 'price', from: drug.price, to: price });
+    const sell = price || drug?.price || 0;
+    if (cost > 0 && sell > 0 && sell < cost) out.push({ line, name, kind: 'loss', from: cost, to: sell });
+  });
+  return out;
+}
+
 // Books a reviewed invoice. Returns { ok, invoice } or { ok:false, error }.
-// `allowDuplicate` is only set after the person has seen the duplicate warning.
-export function confirmInvoice(draft, { allowDuplicate = false } = {}) {
+// `allowDuplicate` is only set after the person has seen the duplicate warning,
+// `pricesChecked` after they have seen the price warnings (invoicePriceChecks).
+export function confirmInvoice(draft, { allowDuplicate = false, pricesChecked = false } = {}) {
   if (currentUser()?.role === 'cashier') return { ok: false, error: 'forbidden' };
   const supplierName = invoiceText(draft.supplierName);
   const number = invoiceText(draft.number, 60);
@@ -742,6 +901,15 @@ export function confirmInvoice(draft, { allowDuplicate = false } = {}) {
   })).filter((l) => !l.skip && l.qty > 0);
   if (!rows.length) return { ok: false, error: 'lines' };
   if (rows.some((l) => !l.name && !l.drugId && !l.barcode)) return { ok: false, error: 'names' };
+  // A new medicine needs its sale price. Without one it used to be priced at
+  // cost and sold at no profit.
+  const isNew = (l) => !(l.drugId && getDrug(l.drugId)) && !(l.barcode && byBarcode(l.barcode));
+  const noPrice = rows.filter((l) => isNew(l) && !l.price);
+  if (noPrice.length) return { ok: false, error: 'newPrice', lines: noPrice.map((l) => l.name || l.barcode) };
+  if (!pricesChecked) {
+    const warnings = invoicePriceChecks(rows);
+    if (warnings.length) return { ok: false, error: 'prices', warnings };
+  }
 
   const id = uid('i');
   let supplier = state.suppliers.find((s) => invoiceName(s.name) === invoiceName(supplierName));
@@ -761,7 +929,7 @@ export function confirmInvoice(draft, { allowDuplicate = false } = {}) {
         barcode: line.barcode,
         barcodes: line.barcode ? [line.barcode] : [],
         cost: 0,
-        price: line.price || line.cost,
+        price: line.price,
         qty: 0,
       });
     }
@@ -1106,8 +1274,11 @@ export function setPrices(rows) {
     const d = getDrug(r.id); if (!d) continue;
     const cost = Math.max(0, Number(r.cost) || 0), price = Math.max(0, Number(r.price) || 0);
     if (cost === d.cost && price === d.price) continue;
-    log('price', `${d.name}: ${d.cost}/${d.price} → ${cost}/${price}`);
+    // Same record as any other price change: the audit line and the drug's
+    // own price history (the bulk screen used to skip the history).
+    const before = { cost: d.cost, price: d.price };
     d.cost = cost; d.price = price; n++;
+    notePrice(d, before);
   }
   if (n) emit('drugs', { prices: n });
   return n;

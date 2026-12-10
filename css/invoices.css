@@ -297,3 +297,10 @@
   .invoice-edit-table input, .invoice-edit-table select, .invoice-edit-table [data-f="name"], .invoice-match-cell { width: 100%; min-width: 0; }
   .invoice-edit-table .invoice-remove-cell { position: absolute; top: 8px; inset-inline-end: 6px; }
 }
+
+/* A new medicine with no sale price yet, and the price check before booking. */
+.invoice-table tr.needs-price [data-f="price"],
+tr.needs-price [data-f="price"] { outline: 2px solid var(--warn); outline-offset: 1px; }
+.invoice-price-check { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.invoice-price-check td { padding: 6px 8px; border-bottom: 1px solid var(--line, rgba(0,0,0,.08)); }
+.invoice-price-check td.num { text-align: end; font-variant-numeric: tabular-nums; }

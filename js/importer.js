@@ -3,6 +3,7 @@
 import { state, byBarcode, upsertMany } from './store.js';
 import { t, money } from './i18n.js';
 import { openModal, esc, toast, download, $ } from './ui.js';
+import { monthEnd } from './invoice-parse.js';
 
 const COLS = {
   name: ['name', 'drug', 'drug name', 'brand', 'product', 'item', 'الاسم', 'اسم الدواء', 'الدواء', 'المادة'],
@@ -43,6 +44,7 @@ const num = (v) => {
 };
 const nonNeg = (v) => (v === undefined ? undefined : Math.max(0, v));
 export const parseCellNumber = num; // for tests
+export const parseCellDate = (v) => toISODate(v); // for tests
 
 let xlsxLoading;
 function loadXLSX() {
@@ -57,7 +59,10 @@ function toISODate(v) {
   const s = String(v).trim();
   let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/); if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
   m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/); if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-  m = s.match(/^(\d{1,2})[-/.](\d{4})$/); if (m) return `${m[2]}-${m[1].padStart(2, '0')}-28`;
+  // Month and year only (06/2027, 2027-06): the last day of that month, as
+  // printed expiries mean. It used to be the 28th, two or three days early.
+  m = s.match(/^(\d{1,2})[-/.](\d{4})$/); if (m) return monthEnd(+m[2], +m[1]);
+  m = s.match(/^(\d{4})[-/.](\d{1,2})$/); if (m) return monthEnd(+m[1], +m[2]);
   return '';
 }
 

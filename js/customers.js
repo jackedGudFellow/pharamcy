@@ -2,7 +2,7 @@
 import { state, getCustomer, balanceOf, saveCustomer, recordPayment, removeCustomer, getSale, payOutCredit } from './store.js';
 import { t, money, isAr, norm } from './i18n.js';
 import { $, esc, openModal, toast, confirmBox } from './ui.js';
-import { isCashier } from './staff.js';
+import { isCashier, requirePharmacist } from './staff.js';
 
 let selected = null, query = '';
 const fmt = (iso) => new Date(iso).toLocaleString(isAr() ? 'ar-IQ' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -83,7 +83,10 @@ export function openCustomerForm(c, onSaved) {
     m.close(); onSaved?.(saved);
   };
   m.el.querySelector('[data-del]')?.addEventListener('click', async () => {
-    if (await confirmBox(`${t('delete')} ${c.name}?`, t('delete'))) { removeCustomer(c.id); selected = null; m.close(); }
+    const bal = Math.round(balanceOf(c.id));
+    if (bal !== 0) { toast(`${t(bal > 0 ? 'customerStillOwes' : 'customerHasCredit')} ${money(Math.abs(bal))}`, 'error', 7000); return; }
+    if (!(await requirePharmacist('reasonDeleteCustomer'))) return;
+    if (await confirmBox(`${t('delete')} ${c.name}?`, t('delete'))) { if (removeCustomer(c.id)) { selected = null; m.close(); } }
   });
 }
 

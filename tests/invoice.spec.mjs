@@ -113,6 +113,9 @@ test('reads an Arabic invoice and the review table lets the pharmacist correct i
   await upload(page, png);
 
   await expect(page.locator('.invoice-edit-table tbody tr')).toHaveCount(3);
+  // What the reader produced, in the log: the OCR differs between machines (fonts).
+  console.log('REVIEW_ROWS ' + JSON.stringify(await page.locator('.invoice-edit-table tbody tr').evaluateAll((trs) => trs.map((tr) => ({
+    match: tr.querySelector('[data-match]')?.value, name: tr.querySelector('[data-f="name"]')?.value, barcode: tr.querySelector('[data-f="barcode"]')?.value })))));
   await expect(row(page, 2).locator('[data-match]')).toHaveValue('create');
   // Barcodes survive even when the Arabic text is rough, so the first two lines
   // already point at the right drugs. The third is new and is typed correctly.

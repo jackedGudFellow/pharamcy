@@ -138,10 +138,15 @@ function openInvoiceDetail(id) {
 // ---------- review ----------
 const fold = (s) => norm(String(s || '')).replace(/[^\w\u0600-\u06ff]+/g, ' ').trim();
 
-function matchFor(line) {
-  if (line.barcode) {
-    const exact = byBarcode(line.barcode);
-    if (exact) return { drug: exact, how: 'barcode', score: 100 };
+export function matchFor(line) {
+  for (const code of [line.barcode, ...(line.codes || [])]) {
+    if (!code) continue;
+    const exact = byBarcode(code);
+    if (exact) {
+      // The matched reading becomes the line's barcode, so booking finds it too.
+      if (code !== line.barcode) line.barcode = code;
+      return { drug: exact, how: 'barcode', score: 100 };
+    }
   }
   const q = fold(line.name);
   if (q.length < 3) return { drug: null, how: '', score: 0 };
@@ -151,6 +156,18 @@ function matchFor(line) {
     return n === q || (q.length >= 4 && n.includes(q)) || (n.length >= 4 && q.includes(n));
   });
   if (strong) return { drug: strong, how: 'name', score: 70 };
+  // OCR often gets the drug's word right and a digit of the strength wrong
+  // ("بروفين ٠٠ ملغ" for "بروفين ٤٠٠ ملغ"). A word of four or more letters that
+  // names exactly one drug is a match by name; the row says so for a check.
+  const words = q.split(/\s+/).filter((w) => w.length >= 4 && /[a-z\u0621-\u064a]/.test(w) && !/\d/.test(w));
+  for (const w of words) {
+    const hits = state.drugs.filter((d) => fold(`${d.name} ${d.nameAr || ''}`).split(/\s+/).includes(w));
+    if (hits.length === 1) return { drug: hits[0], how: 'name', score: 60 };
+    // Several drugs share the word (a tablet and its syrup): the one whose
+    // current cost or price is the line's.
+    const same = hits.filter((d) => (Number(line.cost) > 0 && d.cost === Number(line.cost)) || (Number(line.price) > 0 && d.price === Number(line.price)));
+    if (same.length === 1) return { drug: same[0], how: 'name', score: 55 };
+  }
   return { drug: null, how: '', score: 0 };
 }
 
@@ -237,7 +254,8 @@ export async function openInvoiceReview(files, { manual = false } = {}) {
         });
         const parsed = parseInvoice(result.text, result.tsv);
         const alt = result.alt ? parseInvoice(result.alt.text, result.alt.tsv) : null;
-        const merged = alt ? mergeInvoices(parsed, alt) : parsed;
+        const names = result.names ? parseInvoice(result.names.text, result.names.tsv) : null;
+        const merged = alt ? mergeInvoices(parsed, alt, names) : parsed;
         if (!draft.supplierName && merged.supplierName) draft.supplierName = merged.supplierName;
         if (!draft.number && merged.number) draft.number = merged.number;
         if (merged.date) draft.date = merged.date;
@@ -322,16 +340,23 @@ function renderReviewForm(form, draft, photos, modal, confirmBtn) {
     form.querySelectorAll('[data-h]').forEach((el) => { fields[el.dataset.h] = el.value.trim(); });
     const lines = readLines(tbody);
     const draftNow = { ...draft, ...fields, lines, photos, source: draft.source };
-    const first = confirmInvoice(draftNow);
-    if (first.ok) return booked(first.invoice, modal);
-    if (first.error === 'duplicate') {
-      return askDuplicate(first.duplicate, () => {
-        const again = confirmInvoice(draftNow, { allowDuplicate: true });
-        if (again.ok) booked(again.invoice, modal);
-        else toast(errorText(again.error), 'error');
-      });
-    }
-    toast(errorText(first.error), 'warn');
+    tbody.querySelectorAll('tr.needs-price').forEach((tr) => tr.classList.remove('needs-price'));
+    // Each warning the person accepts is remembered for the next attempt.
+    const attempt = (opts) => {
+      const r = confirmInvoice(draftNow, opts);
+      if (r.ok) return booked(r.invoice, modal);
+      if (r.error === 'duplicate') return askDuplicate(r.duplicate, () => attempt({ ...opts, allowDuplicate: true }));
+      if (r.error === 'prices') return askPrices(r.warnings, () => attempt({ ...opts, pricesChecked: true }));
+      if (r.error === 'newPrice') {
+        [...tbody.querySelectorAll('tr')].forEach((tr, i) => {
+          const l = lines[i];
+          if (l && !l.skip && !l.drugId && l.qty > 0 && !l.price) { tr.classList.add('needs-price'); $('[data-f="price"]', tr)?.focus(); }
+        });
+        return toast(`${t('invoiceNeedPrice')}: ${r.lines.join(', ')}`, 'warn', 7000);
+      }
+      toast(errorText(r.error), 'warn');
+    };
+    attempt({});
   };
 }
 
@@ -360,6 +385,18 @@ function booked(invoice, modal) {
   modal.close();
   toast(`${t('invoiceSaved')} · ${invoice.number}`, 'ok', 4000);
   renderInvoices();
+}
+
+// Prices that jumped, or that would sell below cost: shown before anything is booked.
+function askPrices(warnings, again) {
+  const what = { cost: t('invoiceUnitCost'), price: t('invoiceSalePrice'), loss: t('invoiceBelowCost') };
+  const rows = warnings.map((w) => `<tr><td>${esc(w.name)}</td><td>${esc(what[w.kind])}</td><td class="num">${esc(money(w.from))}</td><td>→</td><td class="num"><b>${esc(money(w.to))}</b></td></tr>`).join('');
+  const m = openModal({
+    title: t('invoicePriceCheck'),
+    body: `<p>${esc(t('invoicePriceCheckBody'))}</p><table class="invoice-price-check">${rows}</table>`,
+    footer: `<button class="btn ghost" data-close>${esc(t('invoiceFixFirst'))}</button><button class="btn danger" data-again>${esc(t('invoiceBookAnyway'))}</button>`,
+  });
+  $('[data-again]', m.el).addEventListener('click', () => { m.close(); again(); });
 }
 
 function askDuplicate(existing, again) {

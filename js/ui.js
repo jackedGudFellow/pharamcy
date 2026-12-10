@@ -72,6 +72,11 @@ export function openModal({ title, body, footer = '', wide = false, onClose } = 
 
 export function closeTopModal() { const m = modalStack[modalStack.length - 1]; if (m) { m.close(); return true; } return false; }
 export const hasModal = () => modalStack.length > 0;
+// The sign-in screen or the staff lock screen is up. Nothing behind it may take
+// the focus: at start-up the till used to focus its search box while someone
+// was already typing their e-mail, and the typing went behind the screen.
+export const screenLocked = () => !!document.querySelector('#accountGate, #lockScreen, .lock-screen');
+export const canFocusBehind = () => !hasModal() && !screenLocked();
 
 export function confirmBox(message, okLabel = 'OK') {
   return new Promise((resolve) => {
