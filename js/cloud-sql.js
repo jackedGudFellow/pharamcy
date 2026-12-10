@@ -107,6 +107,11 @@ create table if not exists p3d_moves (
   primary key (shop, id)
 );
 create index if not exists p3d_moves_seq on p3d_moves (shop, seq);
+-- Which account wrote each row, stamped by the database (never by the device),
+-- so a stock correction or an audit line can be traced to a person.
+alter table p3d_drugs add column if not exists author uuid;
+alter table p3d_records add column if not exists author uuid;
+alter table p3d_moves add column if not exists author uuid;
 
 -- Drugs saved by the older shop-code sync move to their own table.
 insert into p3d_drugs (shop, id, data, deleted, device)
@@ -498,9 +503,9 @@ begin
     r_role := p3d_my_role(s);
     if r_role is null then raise exception 'not a member of this pharmacy'; end if;
     if r_role not in ('owner', 'pharmacist') then raise exception 'only a pharmacist can change medicines'; end if;
-    insert into p3d_drugs (shop, id, data, deleted, device)
-      values (s, r->>'id', r->'data', coalesce((r->>'deleted')::boolean, false), r->>'device')
-      on conflict (shop, id) do update set data = excluded.data, deleted = excluded.deleted, device = excluded.device;
+    insert into p3d_drugs (shop, id, data, deleted, device, author)
+      values (s, r->>'id', r->'data', coalesce((r->>'deleted')::boolean, false), nullif(r->>'device', 'server'), auth.uid())
+      on conflict (shop, id) do update set data = excluded.data, deleted = excluded.deleted, device = excluded.device, author = excluded.author;
   end loop;
 end $$;
 
@@ -514,8 +519,9 @@ begin
   if auth.uid() is null then raise exception 'not signed in'; end if;
   for r in select * from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) loop
     s := r->>'shop'; k := r->>'kind'; typ := r->'data'->>'type';
-    -- Audit lines are written by the server, not by whichever device sent them.
-    r_device := case when k = 'audit' then 'server' else r->>'device' end;
+    -- 'server' marks rows only the database itself wrote (staff creation).
+    -- A device may never claim it: a forged audit line would look official.
+    r_device := nullif(r->>'device', 'server');
     -- PIN/recovery material and medicines never travel as generic records,
     -- whatever the caller's role (7lmiq.md F-01, F-02).
     -- A legacy staff row may only be tombstoned (data null), so a device can
@@ -531,7 +537,8 @@ begin
     if r_role is null then raise exception 'not a member of this pharmacy'; end if;
     if r_role not in ('owner', 'pharmacist') then
       if not p3d_cashier_kind(k) then raise exception 'only a pharmacist can change %', k; end if;
-      if coalesce((r->>'deleted')::boolean, false) and k <> 'customer' then raise exception 'only a pharmacist can delete %', k; end if;
+      -- Deleting a customer can wipe what they owe: a pharmacist's decision.
+      if coalesce((r->>'deleted')::boolean, false) then raise exception 'only a pharmacist can delete %', k; end if;
       if typ in ('refund', 'payout') then raise exception 'only a pharmacist can record a refund'; end if;
       -- An audit line is evidence: a cashier may append one but never change one.
       if k = 'audit' and exists (
@@ -565,9 +572,9 @@ begin
         raise exception 'only a pharmacist can change a refund';
       end if;
     end if;
-    insert into p3d_records (shop, kind, id, data, deleted, device)
-      values (s, k, r->>'id', r->'data', coalesce((r->>'deleted')::boolean, false), r_device)
-      on conflict (shop, kind, id) do update set data = excluded.data, deleted = excluded.deleted, device = excluded.device;
+    insert into p3d_records (shop, kind, id, data, deleted, device, author)
+      values (s, k, r->>'id', r->'data', coalesce((r->>'deleted')::boolean, false), r_device, auth.uid())
+      on conflict (shop, kind, id) do update set data = excluded.data, deleted = excluded.deleted, device = excluded.device, author = excluded.author;
   end loop;
 end $$;
 
@@ -586,8 +593,8 @@ begin
     if not exists (select 1 from p3d_drugs d where d.shop = s and d.id = m->>'drug') then
       raise exception 'unknown medicine: %', m->>'drug';
     end if;
-    insert into p3d_moves (shop, id, drug, bkey, meta, delta, device)
-      values (s, m->>'id', m->>'drug', m->>'bkey', m->'meta', q, m->>'device')
+    insert into p3d_moves (shop, id, drug, bkey, meta, delta, device, author)
+      values (s, m->>'id', m->>'drug', m->>'bkey', m->'meta', q, nullif(m->>'device', 'server'), auth.uid())
       on conflict (shop, id) do nothing;
   end loop;
 end $$;

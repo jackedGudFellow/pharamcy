@@ -19,8 +19,10 @@ async function read(page, png, lang) {
     const ocr = await import(window.location.origin + '/js/invoice-ocr.js');
     const parse = await import(window.location.origin + '/js/invoice-parse.js');
     const started = performance.now();
-    const result = await ocr.recognizeInvoice(file, { lang });
-    const parsed = parse.parseInvoice(result.text, result.tsv);
+    // No language: the passes the app itself runs, merged the way the review screen merges them.
+    const result = await ocr.recognizeInvoice(file, lang ? { lang } : {});
+    const one = (r) => (r ? parse.parseInvoice(r.text, r.tsv) : null);
+    const parsed = result.alt ? parse.mergeInvoices(one(result), one(result.alt), one(result.names)) : one(result);
     await ocr.terminateOcr();
     return { ...parsed, ms: Math.round(performance.now() - started), confidence: result.confidence };
   }, [png.toString('base64'), lang]);
@@ -75,9 +77,10 @@ test('reads the English invoice', async ({ page, browser }) => {
 });
 
 test('reads the Arabic invoice', async ({ page, browser }) => {
-  const got = await read(page, await renderInvoice(browser, 'ar'), 'eng+ara');
-  const { hh, fh } = report('Arabic', got, 'ar');
+  const got = await read(page, await renderInvoice(browser, 'ar'), null);
+  const { hh, fh, nh } = report('Arabic', got, 'ar');
   expect(got.lines.length).toBe(3);
   expect(hh).toBeGreaterThanOrEqual(2);
   expect(fh).toBeGreaterThanOrEqual(12);
+  expect(nh).toBeGreaterThanOrEqual(2);
 });

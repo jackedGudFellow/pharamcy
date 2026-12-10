@@ -1,6 +1,6 @@
 // Offline support: cache the whole app so it opens and works without internet.
 // Data lives in the browser (IndexedDB), so sales keep working offline.
-const VERSION = 'p3d-photos-1';
+const VERSION = 'p3d-review-1';
 const FILES = [
   './',
   './css/styles.css',
@@ -126,13 +126,27 @@ function offlineResponse(req) {
   }
   return new Response('', { status: 504, statusText: 'Offline' });
 }
-function networkFirst(req, key = req) {
+// When the page itself came from the cache (offline, or the network was too
+// slow), its code must come from the cache too. Before, each file raced the
+// network on its own, so a cached page could start with some new files and some
+// old ones, and an import between two versions stops the app from starting.
+let cachedPageUntil = 0;
+function networkFirst(req, key = req, { page = false } = {}) {
+  if (!page && Date.now() < cachedPageUntil) {
+    return caches.match(key).then((hit) => hit || fetch(req)).catch(() => offlineResponse(req));
+  }
+  if (page) cachedPageUntil = 0;
+  let fromCache = false;
   const net = fetch(req).then((r) => {
     if (r.ok) { const copy = r.clone(); caches.open(VERSION).then((c) => c.put(key, copy)); }
     return r;
   });
-  const slow = new Promise((res) => setTimeout(res, 4000)).then(() => caches.match(key)).then((hit) => hit || net);
-  return Promise.race([net.catch(() => caches.match(key)), slow]).then((r) => r || offlineResponse(req), () => offlineResponse(req));
+  const cached = () => caches.match(key).then((hit) => { if (hit) fromCache = true; return hit; });
+  const slow = new Promise((res) => setTimeout(res, 4000)).then(cached).then((hit) => hit || net);
+  return Promise.race([net.catch(cached), slow]).then((r) => {
+    if (page && fromCache) cachedPageUntil = Date.now() + 60e3;
+    return r || offlineResponse(req);
+  }, () => offlineResponse(req));
 }
 
 // The page and its own code (js/, css/) are always fetched together from the
@@ -142,7 +156,7 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
-  if (e.request.mode === 'navigate') { e.respondWith(networkFirst(e.request, './')); return; }
+  if (e.request.mode === 'navigate') { e.respondWith(networkFirst(e.request, './', { page: true })); return; }
   if (/\/(js|css)\/[^/]+$/.test(url.pathname) || url.pathname.endsWith('.webmanifest')) { e.respondWith(networkFirst(e.request)); return; }
   e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => { const copy = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); return r; })).catch(() => offlineResponse(e.request)));
 });

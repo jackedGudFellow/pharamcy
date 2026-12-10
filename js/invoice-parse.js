@@ -29,7 +29,10 @@ export function parseNumber(value) {
 
 // Returns YYYY-MM-DD or ''. Accepts the orders used on printed invoices:
 // 2026-11-20, 20/11/2026, 20-11-2026, 20.11.2026 and two-digit years.
-export function parseDate(value) {
+// A month and year only (06/2027, 2027-06, 06/27, EXP 06-2027), the usual way
+// an expiry is printed, means the last day of that month. These used to come
+// back empty, and stock booked without an expiry was never flagged as expired.
+export function parseDate(value, { monthYear = true } = {}) {
   const s = normalizeMarks(value);
   const iso = /\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(s);
   if (iso) return isoDate(+iso[1], +iso[2], +iso[3]);
@@ -39,7 +42,20 @@ export function parseDate(value) {
     if (year < 100) year += 2000;
     return isoDate(year, +dayFirst[2], +dayFirst[1]);
   }
+  if (!monthYear) return '';
+  const yearMonth = /\b(20\d{2})[-/.](\d{1,2})\b/.exec(s);
+  if (yearMonth) return monthEnd(+yearMonth[1], +yearMonth[2]);
+  const monthFirst = /(?:^|[^\d/.-])(\d{1,2})[-/.](20\d{2}|\d{2})(?![\d/.-])/.exec(s);
+  if (monthFirst) {
+    let year = +monthFirst[2];
+    if (year < 100) year += 2000;
+    return monthEnd(year, +monthFirst[1]);
+  }
   return '';
+}
+export function monthEnd(y, m) {
+  if (!(m >= 1 && m <= 12) || !(y >= 2000 && y <= 2099)) return '';
+  return isoDate(y, m, new Date(y, m, 0).getDate());
 }
 function isoDate(y, m, d) {
   if (m < 1 || m > 12 || d < 1 || d > 31) return '';
@@ -267,7 +283,7 @@ export function parseLoose(text) {
     const line = normalizeMarks(raw).trim();
     if (!line || looksLikeHeader(line) || TOTAL_LINE.test(fold(line))) continue;
     const barcode = (line.match(/\b\d{8,14}\b/) || [])[0] || '';
-    const dates = line.match(/\b(?:20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})\b/g) || [];
+    const dates = line.match(/\b(?:20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{1,2}[-/.]20\d{2})\b/g) || [];
     const expiry = dates.length ? parseDate(dates[dates.length - 1]) : '';
     const batch = (line.match(/\b[A-Z]{1,4}[-/]?\d{2,6}\b/) || [])[0] || '';
     const nums = (line.replace(barcode, ' ').replace(dates.join(' '), ' ').match(/\d[\d.,]*/g) || [])
@@ -325,7 +341,7 @@ function metaFields(lines) {
     const join = (k) => joinWords(cells[k] || []);
     const supplier = join('supplier');
     const numberText = join('number');
-    const date = parseDate(join('date'));
+    const date = parseDate(join('date'), { monthYear: false });
     if (!supplier || supplier.length < 2) continue;
     return { supplierName: supplier, number: numberFrom(numberText), date };
   }
@@ -354,10 +370,10 @@ function headerFields(text, tsv) {
   }
   if (!date) {
     const dateLine = labelLine(lines, LABELS.date);
-    date = parseDate(afterLabel(dateLine, LABELS.date) || dateLine);
+    date = parseDate(afterLabel(dateLine, LABELS.date) || dateLine, { monthYear: false });
   }
   if (!date) {
-    for (const line of lines) { date = parseDate(line); if (date) break; }
+    for (const line of lines) { date = parseDate(line, { monthYear: false }); if (date) break; }
   }
   const totalLine = labelLine(lines, LABELS.total);
   let total = totalFrom(afterLabel(totalLine, LABELS.total) || totalLine);
@@ -389,9 +405,26 @@ const arabicCount = (s) => (String(s || '').match(/[\u0600-\u06ff]/g) || []).len
 // Two passes see different things. The English model is better at Latin rows and
 // printed sale prices; the combined model is better at Arabic names. Pick the
 // invoice's own script for names, and keep the first non-empty number.
-export function mergeInvoices(latin, arabic) {
+export function mergeInvoices(latin, arabic, names) {
   if (!latin) return arabic;
   if (!arabic) return latin;
+  const merged = mergeTwo(latin, arabic);
+  return names ? takeNames(merged, names) : merged;
+}
+// Names from the Arabic-only pass, where they hold more Arabic than what the
+// mixed passes read. Lines are paired by barcode when both have one, else by
+// position when both passes found the same number of lines.
+function takeNames(inv, names) {
+  const sameCount = names.lines.length === inv.lines.length;
+  const lines = inv.lines.map((l, i) => {
+    const byCode = l.barcode && names.lines.find((n) => n.barcode && n.barcode === l.barcode);
+    const other = byCode || (sameCount ? names.lines[i] : null);
+    const name = String(other?.name || '').replace(/[\u200e\u200f]/g, '').trim();
+    return other && arabicCount(name) >= 3 && arabicCount(name) > arabicCount(l.name) ? { ...l, name } : l;
+  });
+  return { ...inv, lines, supplierName: arabicCount(names.supplierName) > arabicCount(inv.supplierName) + 2 ? names.supplierName : inv.supplierName };
+}
+function mergeTwo(latin, arabic) {
   const arabicInvoice = arabicCount(arabic.supplierName) > arabicCount(latin.supplierName) + 1
     || arabic.lines.filter((l) => arabicCount(l.name) >= 2).length > latin.lines.filter((l) => arabicCount(l.name) >= 2).length;
   const base = arabicInvoice ? arabic : latin;

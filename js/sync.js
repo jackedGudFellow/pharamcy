@@ -10,14 +10,13 @@
 //   ("moves"), and every device adds up everyone's moves.
 // - A shadow copy of what was last in sync tells us what changed locally.
 // - Offline, everything keeps working on this device and is sent later.
-import { state, emit, subscribe, normalize, derive, tab, sanitizeDrug, sanitizeLayout, sanitizeSettings, cleanCodes } from './store.js';
+import { state, emit, subscribe, normalize, derive, tab, sanitizeDrug, sanitizeLayout, sanitizeSettings, cleanCodes, savedSyncMeta, setSyncMeta, savedOk, damagedData, changeCount, markChanged } from './store.js';
 import { cloudConfig, myMember, rest, rpc } from './cloud.js';
 import { t } from './i18n.js';
 import { toast } from './ui.js';
 export { isSecretKey, authHeaders } from './cloud.js';
 export { SETUP_SQL } from './cloud-sql.js';
 
-const KEY = 'pharmacy3d.sync';
 // PIN salts, PIN hashes and the recovery hash never leave the device that uses
 // them (7lmiq.md F-01), so neither `staff` nor `recovery` is listed here.
 const SHARED_SETTINGS = ['shopName', 'shopNameAr', 'shopAddress', 'shopPhone', 'shopLogo', 'receiptNote', 'receiptBoth', 'expiryDays', 'lockMinutes', 'quickPins', 'defaultFloat'];
@@ -26,9 +25,15 @@ const DRUG_DERIVED = ['batches', 'qty', 'expiry', 'batch'];
 const OVERLAP = 50; // re-read a few rows each time in case one committed late
 
 // ---------- local sync settings ----------
-function loadMeta() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; } }
-let meta = loadMeta();
-const saveMeta = () => { try { localStorage.setItem(KEY, JSON.stringify(meta)); } catch (_) { /* storage full */ } };
+// Kept by the store, in the same IndexedDB write as the data (see store.js):
+// the bookkeeping can never be on disk ahead of the records it describes.
+let meta = savedSyncMeta() || {};
+const saveMeta = () => setSyncMeta(meta);
+// Waits until the bookkeeping (and the data with it) is really on disk.
+async function saveMetaNow() {
+  saveMeta();
+  if (!(await savedOk())) { const e = new Error('could not save on this device'); e.code = 'save'; throw e; }
+}
 // The pharmacy the signed-in person works in, if any.
 export function syncConfig() {
   const c = cloudConfig(), m = myMember();
@@ -61,6 +66,20 @@ function canonical(v) {
   return v;
 }
 const hashOf = (v) => hashStr(JSON.stringify(canonical(v)));
+// Sales, credit lines, closings, write-offs, invoices and audit lines are not
+// changed in place once stored (a refund swaps in a new sale object, a pulled
+// row replaces the old one), so their hash is kept per object instead of being
+// recomputed for every record on every sync. A full recheck still runs every
+// few minutes in case anything slipped through.
+const FIXED_KINDS = new Set(['sale', 'ledger', 'closing', 'writeoff', 'invoice', 'audit']);
+let hashCache = new WeakMap(), hashCacheAt = Date.now();
+function recHash(kind, v) {
+  if (!FIXED_KINDS.has(kind) || !v || typeof v !== 'object') return hashOf(v);
+  if (Date.now() - hashCacheAt > 5 * 60e3) { hashCache = new WeakMap(); hashCacheAt = Date.now(); }
+  let h = hashCache.get(v);
+  if (h === undefined) { h = hashOf(v); hashCache.set(v, h); }
+  return h;
+}
 const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const deviceId = () => (meta.device ||= 'dev-' + rid());
 // Every device stores the same shape for a drug. Linked codes are cleaned the
@@ -112,7 +131,7 @@ function currentBatches() {
 }
 function snapshotShadow() {
   meta.shadow = {
-    rec: Object.fromEntries([...currentRecords()].map(([k, v]) => [k, hashOf(v)])),
+    rec: Object.fromEntries([...currentRecords()].map(([k, v]) => [k, recHash(k.split('|')[0], v)])),
     bat: Object.fromEntries([...currentBatches()].map(([k, v]) => [k, v.qty])),
   };
 }
@@ -136,7 +155,9 @@ async function fetchSince(table, cursor) {
 // settings or records that need a pharmacist (7lmiq.md F-02). The server checks
 // this too; filtering here keeps a till from retrying writes it cannot make.
 const CASHIER_KINDS = new Set(['sale', 'customer', 'ledger', 'closing', 'audit']);
-const CASHIER_DELETE_KINDS = new Set(['customer']);
+// A cashier deletes nothing on the server: removing a customer could wipe what
+// they owe, so it needs a pharmacist like every other delete.
+const CASHIER_DELETE_KINDS = new Set();
 // The only credit lines a till makes: a sale on credit (positive) and a payment
 // against it (negative). Refunds, payouts and hand-made adjustments need a
 // pharmacist (R1 review; see the decision in logs/w1-security.md).
@@ -155,7 +176,11 @@ function notifyDropped(n) {
   refusalShown = true;
   toast(t('notSyncedPharmacist'), 'warn', 6000);
 }
+let pushedAt = -1; // change count at the last push that sent everything
 async function push() {
+  // Nothing changed since everything was sent: skip the record walk entirely.
+  if (pushedAt === changeCount() && !(meta.outbox || []).length) return 0;
+  const startedAt = changeCount();
   const shadow = meta.shadow || { rec: {}, bat: {} };
   const recs = currentRecords();
   const role = myMember()?.role;
@@ -163,9 +188,9 @@ async function push() {
   let dropped = 0;
   const rows = [], newRec = {};
   for (const [k, v] of recs) {
-    const h = hashOf(v);
-    if (shadow.rec[k] === h) continue;
     const [kind, ...rest] = k.split('|');
+    const h = recHash(kind, v);
+    if (shadow.rec[k] === h) continue;
     if (cashier && (kind === 'drug' || !cashierMayWrite(kind, v))) { dropped++; continue; }
     rows.push({ shop: meta.shop, kind, id: rest.join('|'), data: v, deleted: false, device: deviceId() });
     newRec[k] = h;
@@ -191,7 +216,19 @@ async function push() {
     moves.push({ shop: meta.shop, id: `${deviceId()}-${rid()}`, drug, bkey, meta: b ? { batch: b.batch, expiry: b.expiry } : null, delta: now - was, device: deviceId() });
     newBat[k] = now;
   }
-  if (!rows.length && !moves.length) { notifyDropped(dropped); return 0; }
+  // Stock moves go through an outbox. The new moves and the shadow that
+  // accounts for them are saved together BEFORE anything is sent; after a
+  // failure or a restart the same moves (same ids) are sent again, and the
+  // server ignores ids it already has. Before, moves sent but not yet noted
+  // on disk were made again with new ids after a restart: stock counted twice.
+  if (moves.length) {
+    for (const [k, q] of Object.entries(newBat)) { if (q === 0) delete shadow.bat[k]; else shadow.bat[k] = q; }
+    meta.shadow = shadow;
+    meta.outbox = [...(meta.outbox || []), ...moves];
+    await saveMetaNow();
+  }
+  const outbox = meta.outbox || [];
+  if (!rows.length && !outbox.length) { notifyDropped(dropped); if (!dropped) pushedAt = startedAt; return 0; }
   // Medicines first, so other devices never get stock for a drug they don't know yet.
   // Writes go through the database functions that check the caller's real role.
   const drugs = rows.filter((r) => r.kind === 'drug').map(({ kind, ...r }) => r);
@@ -209,12 +246,15 @@ async function push() {
       commitRecs(true);
     } catch (e) { failure = e; }
   }
-  if (moves.length) {
+  if (outbox.length) {
     try {
-      for (let i = 0; i < moves.length; i += 400) await rpc('p3d_push_moves', { p_moves: moves.slice(i, i + 400) });
-      // Save the move ids now: a later failure must not send them again as new moves.
-      for (const [k, q] of Object.entries(newBat)) { if (q === 0) delete shadow.bat[k]; else shadow.bat[k] = q; }
-      meta.shadow = shadow; saveMeta();
+      while ((meta.outbox || []).length) {
+        const part = meta.outbox.slice(0, 400);
+        await rpc('p3d_push_moves', { p_moves: part });
+        const sent = new Set(part.map((m) => m.id));
+        meta.outbox = meta.outbox.filter((m) => !sent.has(m.id));
+        saveMeta();
+      }
     } catch (e) { failure ||= e; }
   }
   if (others.length) {
@@ -227,6 +267,7 @@ async function push() {
   meta.shadow = shadow; saveMeta();
   notifyDropped(dropped);
   if (failure) throw failure;
+  if (!dropped) pushedAt = startedAt;
   return rows.length + moves.length;
 }
 
@@ -252,10 +293,11 @@ function applyRecord(kind, id, data, deleted) {
     }
     return;
   }
-  if (kind === 'audit') { if (!deleted && data && !state.audit.some((a) => a.id === id)) { state.audit.push(data); state.audit.sort((a, b) => (a.at < b.at ? -1 : 1)); } return; }
+  if (kind === 'audit') { if (!deleted && data && !state.audit.some((a) => a.id === id)) { state.audit.push(data); state.audit.sort((a, b) => (a.at < b.at ? -1 : 1)); markChanged('audit', data); } return; }
   const key = LISTS[kind]; if (!key) return;
   const list = (state[key] ||= []);
   const i = list.findIndex((r) => r.id === id);
+  if (kind === 'sale') { markChanged('sales', i >= 0 ? list[i] : null); markChanged('sales', data); }
   if (deleted) { if (i >= 0) list.splice(i, 1); return; }
   if (i >= 0) list[i] = data; else list.push(data);
   if (kind === 'sale' || kind === 'ledger') list.sort((a, b) => (a.at < b.at ? -1 : 1));
@@ -314,6 +356,10 @@ async function pull() {
   if (drugRows.length) meta.curDrug = Math.max(meta.curDrug || 0, ...drugRows.map((r) => r.seq));
   if (recRows.length) meta.curRec = Math.max(meta.curRec || 0, ...recRows.map((r) => r.seq));
 
+  // The records applied above and the bookkeeping that notes them must reach
+  // disk together: mark it before waiting on the network, so any save that
+  // happens meanwhile writes both.
+  saveMeta();
   // Stock moves from other devices, each applied exactly once.
   const moveRows = await fetchSince('p3d_moves', meta.curMove || 0);
   const applied = new Set(meta.applied || []);
@@ -331,7 +377,7 @@ async function pull() {
     }
   }
   meta.pendingMoves = pending.slice(-2000);
-  meta.applied = [...applied].slice(-6000);
+  meta.applied = [...applied].slice(-20000);
   if (moveRows.length) meta.curMove = Math.max(meta.curMove || 0, ...moveRows.map((r) => r.seq));
 
   saveMeta();
@@ -342,6 +388,9 @@ async function pull() {
 let busy = false, again = false, timer = null, pushTimer = null, started = false;
 export async function syncNow() {
   if (!tab.owner) return; // only the tab that is the till syncs (others hold an old copy)
+  // Saved data could not be read and the till is showing the demo instead:
+  // comparing that with the bookkeeping would delete the pharmacy's records.
+  if (damagedData()) { setStatus('error', 'local data unreadable'); return; }
   if (!syncOn()) { setStatus(!syncConfig() ? 'off' : meta.paused ? 'paused' : 'off'); return; }
   if (busy) { again = true; return; }
   if (!navigator.onLine) { setStatus('offline'); return; }
@@ -354,6 +403,7 @@ export async function syncNow() {
   } catch (e) {
     applying = false;
     console.warn('sync failed', e);
+    if (e.code === 'save') pushedAt = -1;
     setStatus(e.code === 'offline' ? 'offline' : 'error', String(e.message || e));
   } finally {
     busy = false;
@@ -392,7 +442,8 @@ export async function connect(mode) {
   const c = syncConfig();
   if (!c) throw new Error('signed out');
   // Downloading gets a fresh device name so rows this browser wrote before aren't skipped.
-  meta = { device: mode === 'download' || !meta.device ? 'dev-' + rid() : meta.device, shop: c.shop, curDrug: 0, curRec: 0, curMove: 0, applied: [], pendingMoves: [], shadow: { rec: {}, bat: {} }, paused: false, since: new Date().toISOString() };
+  meta = { device: mode === 'download' || !meta.device ? 'dev-' + rid() : meta.device, shop: c.shop, curDrug: 0, curRec: 0, curMove: 0, applied: [], pendingMoves: [], outbox: [], shadow: { rec: {}, bat: {} }, paused: false, since: new Date().toISOString() };
+  pushedAt = -1;
   if (mode === 'download') {
     // Start from nothing; everything comes from the cloud.
     state.drugs = []; Object.values(LISTS).forEach((k) => { state[k] = []; }); state.audit = []; state.parked = [];

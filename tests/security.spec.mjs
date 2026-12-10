@@ -153,6 +153,7 @@ test('UI lane: a cashier cannot change medicines, prices, settings, write-offs, 
     ['invoice', () => rpc(page, 'p3d_push_records', { p_rows: [{ shop, kind: 'invoice', id: 'i1', data: { id: 'i1', supplierName: 'X', number: 'Y', lines: [] }, deleted: false, device: 'cash-till' }] })],
     ['refund', () => rpc(page, 'p3d_push_records', { p_rows: [{ shop, kind: 'sale', id: 'r1', data: { id: 'r1', type: 'refund', total: 1 }, deleted: false, device: 'cash-till' }] })],
     ['delete a sale', () => rpc(page, 'p3d_push_records', { p_rows: [{ shop, kind: 'sale', id: 's9', data: null, deleted: true, device: 'cash-till' }] })],
+    ['delete a customer (and what they owe)', () => rpc(page, 'p3d_push_records', { p_rows: [{ shop, kind: 'customer', id: 'cu9', data: null, deleted: true, device: 'cash-till' }] })],
     ['overwrite an audit line', () => rpc(page, 'p3d_push_records', { p_rows: [{ shop, kind: 'audit', id: 'a-cash', data: { id: 'a-cash', action: 'edited' }, deleted: false, device: 'cash-till' }] })],
     ['overwrite a server row', () => rpc(page, 'p3d_push_records', { p_rows: [{ shop, kind: 'audit', id: 'a-server', data: { id: 'a-server', action: 'edited' }, deleted: false, device: 'cash-till' }] })],
   ]) {
@@ -172,7 +173,13 @@ test('UI lane: a cashier cannot change medicines, prices, settings, write-offs, 
   expect(db.p3d_drugs.some((d) => d.id === 'new-1')).toBe(false);
   expect(db.p3d_records.filter((r) => ['settings', 'writeoff', 'sale', 'invoice'].includes(r.kind))).toEqual([]);
   expect(db.p3d_records.find((r) => r.id === 'a-cash').data.action).toBe('sale');
-  expect(db.p3d_records.find((r) => r.id === 'a-cash').device).toBe('server');
+  // The line keeps the till it came from and the account that wrote it: only the
+  // database itself writes rows marked 'server'.
+  expect(db.p3d_records.find((r) => r.id === 'a-cash').device).toBe('cash-till');
+  expect(db.p3d_records.find((r) => r.id === 'a-cash').author).toBe('u-cash');
+  const forged = await rpc(page, 'p3d_push_records', { p_rows: [{ shop, kind: 'audit', id: 'a-forged', data: { id: 'a-forged', action: 'staff' }, deleted: false, device: 'server' }] });
+  expect(forged.status).toBe(200);
+  expect(db.p3d_records.find((r) => r.id === 'a-forged').device).toBeNull();
   expect(db.p3d_records.find((r) => r.id === 'a-server').data.action).toBe('staff');
 });
 

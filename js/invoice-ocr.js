@@ -121,18 +121,30 @@ async function localProvider(file, { onProgress, signal, lang, psm = '6' } = {})
     const result = await recognizeWith(worker, dataUrl, psm, 0, 1);
     return resultShape(result, lang);
   }
-  progressBase = 0; progressSpan = 0.45;
+  // Tesseract treats the first language as the main one. Arabic first reads
+  // the Arabic header (supplier) that 'eng+ara' turned into Latin noise, and
+  // changes nothing on an English invoice (measured, tests/invoice-ocr).
+  progressBase = 0; progressSpan = 0.35;
   const eng = await getWorker('eng');
   if (signal?.aborted) throw new DOMException('cancelled', 'AbortError');
-  const latin = await recognizeWith(eng, dataUrl, psm, 0, 0.45);
+  const latin = await recognizeWith(eng, dataUrl, psm, 0, 0.35);
   if (signal?.aborted) throw new DOMException('cancelled', 'AbortError');
-  progressBase = 0.45; progressSpan = 0.55;
-  const both = await getWorker('eng+ara');
-  const arabic = await recognizeWith(both, dataUrl, psm, 0.45, 0.55);
+  const both = await getWorker('ara+eng');
+  const arabic = await recognizeWith(both, dataUrl, psm, 0.35, 0.35);
   const base = resultShape(latin, 'eng');
-  return { ...base, lang: 'eng+ara', alt: resultShape(arabic, 'eng+ara') };
+  const out = { ...base, lang: 'ara+eng', alt: resultShape(arabic, 'ara+eng') };
+  // An Arabic invoice gets a third pass with the Arabic model alone. It loses
+  // numbers but reads the drug names the mixed models garble; only its names
+  // are used (mergeInvoices). English invoices skip it.
+  if (arabicLetters(out.alt.text) >= 20) {
+    if (signal?.aborted) throw new DOMException('cancelled', 'AbortError');
+    const ara = await getWorker('ara');
+    out.names = resultShape(await recognizeWith(ara, dataUrl, psm, 0.7, 0.3), 'ara');
+  }
+  return out;
 }
 
+const arabicLetters = (s) => (String(s || '').match(/[\u0621-\u064a]/g) || []).length;
 function resultShape(result, lang) {
   return {
     provider: 'local',

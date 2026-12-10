@@ -237,7 +237,8 @@ export async function openInvoiceReview(files, { manual = false } = {}) {
         });
         const parsed = parseInvoice(result.text, result.tsv);
         const alt = result.alt ? parseInvoice(result.alt.text, result.alt.tsv) : null;
-        const merged = alt ? mergeInvoices(parsed, alt) : parsed;
+        const names = result.names ? parseInvoice(result.names.text, result.names.tsv) : null;
+        const merged = alt ? mergeInvoices(parsed, alt, names) : parsed;
         if (!draft.supplierName && merged.supplierName) draft.supplierName = merged.supplierName;
         if (!draft.number && merged.number) draft.number = merged.number;
         if (merged.date) draft.date = merged.date;
@@ -322,16 +323,23 @@ function renderReviewForm(form, draft, photos, modal, confirmBtn) {
     form.querySelectorAll('[data-h]').forEach((el) => { fields[el.dataset.h] = el.value.trim(); });
     const lines = readLines(tbody);
     const draftNow = { ...draft, ...fields, lines, photos, source: draft.source };
-    const first = confirmInvoice(draftNow);
-    if (first.ok) return booked(first.invoice, modal);
-    if (first.error === 'duplicate') {
-      return askDuplicate(first.duplicate, () => {
-        const again = confirmInvoice(draftNow, { allowDuplicate: true });
-        if (again.ok) booked(again.invoice, modal);
-        else toast(errorText(again.error), 'error');
-      });
-    }
-    toast(errorText(first.error), 'warn');
+    tbody.querySelectorAll('tr.needs-price').forEach((tr) => tr.classList.remove('needs-price'));
+    // Each warning the person accepts is remembered for the next attempt.
+    const attempt = (opts) => {
+      const r = confirmInvoice(draftNow, opts);
+      if (r.ok) return booked(r.invoice, modal);
+      if (r.error === 'duplicate') return askDuplicate(r.duplicate, () => attempt({ ...opts, allowDuplicate: true }));
+      if (r.error === 'prices') return askPrices(r.warnings, () => attempt({ ...opts, pricesChecked: true }));
+      if (r.error === 'newPrice') {
+        [...tbody.querySelectorAll('tr')].forEach((tr, i) => {
+          const l = lines[i];
+          if (l && !l.skip && !l.drugId && l.qty > 0 && !l.price) { tr.classList.add('needs-price'); $('[data-f="price"]', tr)?.focus(); }
+        });
+        return toast(`${t('invoiceNeedPrice')}: ${r.lines.join(', ')}`, 'warn', 7000);
+      }
+      toast(errorText(r.error), 'warn');
+    };
+    attempt({});
   };
 }
 
@@ -360,6 +368,18 @@ function booked(invoice, modal) {
   modal.close();
   toast(`${t('invoiceSaved')} · ${invoice.number}`, 'ok', 4000);
   renderInvoices();
+}
+
+// Prices that jumped, or that would sell below cost: shown before anything is booked.
+function askPrices(warnings, again) {
+  const what = { cost: t('invoiceUnitCost'), price: t('invoiceSalePrice'), loss: t('invoiceBelowCost') };
+  const rows = warnings.map((w) => `<tr><td>${esc(w.name)}</td><td>${esc(what[w.kind])}</td><td class="num">${esc(money(w.from))}</td><td>→</td><td class="num"><b>${esc(money(w.to))}</b></td></tr>`).join('');
+  const m = openModal({
+    title: t('invoicePriceCheck'),
+    body: `<p>${esc(t('invoicePriceCheckBody'))}</p><table class="invoice-price-check">${rows}</table>`,
+    footer: `<button class="btn ghost" data-close>${esc(t('invoiceFixFirst'))}</button><button class="btn danger" data-again>${esc(t('invoiceBookAnyway'))}</button>`,
+  });
+  $('[data-again]', m.el).addEventListener('click', () => { m.close(); again(); });
 }
 
 function askDuplicate(existing, again) {

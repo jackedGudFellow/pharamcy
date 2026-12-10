@@ -190,7 +190,7 @@ export function fakeSupabase(page, { appUrl = 'http://127.0.0.1:4173/', jsonbOrd
           }
         }
       }
-      rows.forEach((r) => put('p3d_drugs', r));
+      rows.forEach((r) => put('p3d_drugs', { ...r, author: u.id }));
       return json(route, 200, null);
     }
     if (table === 'rpc/p3d_push_records') {
@@ -209,7 +209,7 @@ export function fakeSupabase(page, { appUrl = 'http://127.0.0.1:4173/', jsonbOrd
         }
         if (role !== 'owner' && role !== 'pharmacist') {
           if (!CASHIER_KINDS.has(r.kind)) return json(route, 400, { code: 'P0001', message: `only a pharmacist can change ${r.kind}` });
-          if (r.deleted && r.kind !== 'customer') return json(route, 400, { code: 'P0001', message: `only a pharmacist can delete ${r.kind}` });
+          if (r.deleted) return json(route, 400, { code: 'P0001', message: `only a pharmacist can delete ${r.kind}` });
           if (['refund', 'payout'].includes(r.data?.type)) return json(route, 400, { code: 'P0001', message: 'only a pharmacist can record a refund' });
           const old = db.p3d_records.find((x) => x.shop === r.shop && x.kind === r.kind && x.id === r.id);
           const changed = old && (!same(old.data, r.data) || !!old.deleted !== !!r.deleted);
@@ -225,7 +225,7 @@ export function fakeSupabase(page, { appUrl = 'http://127.0.0.1:4173/', jsonbOrd
           if (['refund', 'payout'].includes(old?.data?.type)) return json(route, 400, { code: 'P0001', message: 'only a pharmacist can change a refund' });
         }
       }
-      rows.forEach((r) => put('p3d_records', { ...r, device: r.kind === 'audit' ? 'server' : r.device }));
+      rows.forEach((r) => put('p3d_records', { ...r, device: r.device === 'server' ? null : r.device, author: u.id }));
       return json(route, 200, null);
     }
     if (table === 'rpc/p3d_push_moves') {
@@ -239,7 +239,7 @@ export function fakeSupabase(page, { appUrl = 'http://127.0.0.1:4173/', jsonbOrd
           return json(route, 400, { code: 'P0001', message: 'trial limit: 3000 stock moves' });
         }
       }
-      rows.forEach((m) => put('p3d_moves', m));
+      rows.forEach((m) => put('p3d_moves', { ...m, author: u.id }));
       return json(route, 200, null);
     }
     const shop = eq(url, 'shop');

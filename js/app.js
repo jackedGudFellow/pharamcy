@@ -1,7 +1,7 @@
 // App shell: navigation, sales screen, virtual pharmacy, scan-the-pharmacy mode.
 import { state, subscribe, getDrug, byBarcode, checkout, stockShortages, status, alternatives, interactionsFor, locLabel, unitById, slotOccupants, setLocation, updateDrug, setSetting, exportJSON, importJSON, resetDemo, salesBetween, daysToExpiry, expiredBatches, isDemoData, startEmpty } from './store.js';
 import { t, money, drugName, searchDrugs, unitName, isAr } from './i18n.js';
-import { $, $$, esc, toast, openModal, closeTopModal, hasModal, confirmBox, transition, download, beep } from './ui.js';
+import { $, $$, esc, toast, openModal, closeTopModal, hasModal, canFocusBehind, confirmBox, transition, download, beep } from './ui.js';
 import { load3D } from './lazy3d.js';
 import { tab, takeOverTab, dayStart, localDay, damagedData, damagedText, acceptDamaged, savedOk, retrySave } from './store.js';
 import { folderSupported, folderStatus, chooseFolder, saveToFolder, noteOffsite, lastOffsite } from './backup.js';
@@ -119,7 +119,7 @@ function init() {
   renderAll();
   if (!tab.owner) showTabNotice('other');
   else if (damagedData()) showDamaged();
-  else setTimeout(() => $('#posSearch').focus(), 300);
+  else setTimeout(() => { if (canFocusBehind()) $('#posSearch').focus(); }, 300);
 }
 
 // While the till still holds the demo catalogue, say so: demo sales and debts
@@ -269,7 +269,7 @@ function closePharmacy() {
   const ov = $('#view-pharmacy'); ov.classList.remove('open'); ov.setAttribute('aria-hidden', 'true');
   hideTooltip(); scene?.clearFocus(); translateStatic(); $('#walkBtn').hidden = true; scene?.stopWalk?.(); hideGuide();
   setTimeout(() => { if (!ui.phOpen) { mountScene(); refreshShelfMini(); } }, 400);
-  if (ui.view === 'sales') setTimeout(() => $('#posSearch').focus(), 50);
+  if (ui.view === 'sales') setTimeout(() => { if (canFocusBehind()) $('#posSearch').focus(); }, 50);
 }
 
 function mountScene() {
@@ -1014,7 +1014,7 @@ function addToCart(id, n = 1) {
   beep(true); scene?.pulseScanner();
   renderCart(id);
   const card = $(`.drug-card[data-id="${id}"]`); if (card) { card.classList.remove('pulse'); void card.offsetWidth; card.classList.add('pulse'); }
-  if (ui.view === 'sales' && !hasModal()) $('#posSearch').focus();
+  if (ui.view === 'sales' && canFocusBehind()) $('#posSearch').focus();
 }
 
 // ---------- parked sales ----------
@@ -1705,11 +1705,11 @@ function bindGlobal() {
     if (e.altKey && /^[1-7]$/.test(e.key)) { e.preventDefault(); const order = $$('.nav-btn[data-view]').map((b) => b.dataset.view); if (order[Number(e.key) - 1]) go(order[Number(e.key) - 1]); }
     if (e.key === 'F3') { e.preventDefault(); openPharmacy({ focusSearch: true }); }
     // Typing anywhere (or a USB scanner) goes straight into the screen's search box.
-    if (!typing && !hasModal() && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && e.key !== '/' && e.key !== ' ') {
+    if (!typing && canFocusBehind() && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && e.key !== '/' && e.key !== ' ') {
       const box = scan.active ? $('#scanInput') : ui.phOpen ? $('#phSearch') : ({ sales: $('#posSearch') })[ui.view];
       if (box) { box.focus(); return; }
     }
-    if (e.key === '/' && !typing && !hasModal()) {
+    if (e.key === '/' && !typing && canFocusBehind()) {
       e.preventDefault();
       (ui.phOpen ? $('#phSearch') : ({ sales: $('#posSearch'), inventory: $('#invSearch') })[ui.view])?.focus();
     }

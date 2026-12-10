@@ -8,6 +8,28 @@ Purpose: give a new owner enough context to run the system, judge its faults and
 
 Every file and line in this document was opened at the commit above. The earlier audit was treated as a claim and rechecked. Where a claim did not hold, this document uses the corrected fact. Where behaviour was not exercised, the text says unverified.
 
+## Review of 2026-12-10 (read first)
+
+A full read of `main` at `d1380d9` plus a full test run (160/166). Fixed on branch `fix/review-2026-12-10`:
+
+1. **Sync could delete records for every till.** Sync bookkeeping lived in localStorage, the data in IndexedDB. A failed or interrupted IndexedDB save after a pull left the bookkeeping ahead of the data, and the next push sent the missing records as deletions. The bookkeeping is now saved in the same IndexedDB transaction as the data (`store.js`, `setSyncMeta`). A till whose saved data is unreadable no longer syncs at all. Test: `tests/sync-durability.spec.mjs`.
+2. **Stock moves could be counted twice.** Moves now go through an outbox saved before sending and are re-sent with the same ids after a failure or restart; the server ignores ids it has. The bookkeeping is no longer capped by the 5 MB localStorage limit. Test: `tests/sync-durability.spec.mjs`.
+3. **Slower with every month of history.** Sales and the audit trail are stored one IndexedDB record per month (`sales:YYYY-MM`, `audit:YYYY-MM`); a save writes only months that changed (a sale with one year of history: about 80 ms, was about 210 ms). Sync caches the hash of records that are never changed in place and skips the push walk when nothing changed. Refunds now replace the sale object instead of editing it. Older data loads and moves to months on the first save. Test: `tests/storage.spec.mjs`.
+4. **Deleting a customer erased their debt.** Refused while the balance is not zero, needs a pharmacist, writes an audit line. The server no longer lets a cashier delete any record.
+5. **Invoices changed prices silently.** A cost or price change above 30%, or a sale price below cost, is shown for confirmation before booking. The second OCR pass is now `ara+eng` (Arabic first), and Arabic invoices get a third, Arabic-only pass used for drug names: Arabic sample header 1/4 → 2/4, names 1/3 → 2/3, English unchanged. Date and total on the Arabic sample are still not read.
+6. **Month-only expiry dates.** `06/2027`, `2027-06`, `6/27`, `EXP 06-2027` now mean the last day of the month in invoices (they were dropped) and spreadsheets (they were the 28th). The invoice's own date still needs a full date.
+7. **Server traceability.** Every row written through `p3d_push_*` records `author` (the signed-in account, set by the database). A device can no longer mark a row as `server`; till audit lines keep their own device id.
+8. **Bulk price editor** now writes the drug's price history.
+9. **Sign-in flake.** The till focused its search box behind the sign-in screen at start-up, so typing (and Playwright's fill) could land behind it. Nothing behind the sign-in or lock screen takes focus now. This was the cause of three consistently failing tests.
+10. A new drug from an invoice needs its sale price (it used to be priced at cost).
+11. The service worker keeps a cached page with its cached code for a minute, so a slow network cannot start the app with mixed old and new files. Cache version `p3d-review-1`.
+
+**Database:** run `supabase/migrations/20261210_review.sql` (adds `author` columns and replaces the three `p3d_push_*` functions). It was checked against PostgreSQL 16 with `tests/db/stub.sql`: schema applied twice, then the migration, then the cashier and pharmacist cases. `tests/db/verify.mjs` was not run (it needs Docker and a Windows shell).
+
+**Not in this repository:** the `logs/*.md` files this document points to, except `logs/w6-invoice.md`, were never committed. Treat references to them as unavailable.
+
+**Still open, owner decisions:** a size limit on a cashier's stock reductions (now traceable by `author`, not limited), and questions 1–20 below.
+
 ## Status at handoff, 2026-12-03
 
 Read this before section 1. It says what is done, what is not, and what to do next. The rest of the document keeps its original review wording; where a fault is now fixed, section 6 says so.
