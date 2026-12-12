@@ -79,6 +79,16 @@ A continuous camera mode lets you walk the shelves with a phone.
 - **Stock**: shared as ups and downs, not as a single number. Two tills selling the same drug at once both count.
 - **Privacy**: each pharmacy can only read its own rows, using a secret code built into the link.
 
+## Free trial links (no sign-up)
+- **Make a link** on `make-trial.html` (e.g. `https://jackedgudfellow.github.io/pharamcy/make-trial.html`): load your signing key file once, type the pharmacy's name and how they reach you, choose 7 days, and press **Make link**. Copy it or send it on WhatsApp.
+- **The client opens the link** on the computer or tablet they will use as the till. The full app opens with demo data, nothing to sign up for. A strip shows **Free trial · N days left** and your contact. Their data stays on their device.
+- **When the days run out** the till locks and offers only **Export data**, so they can take their records with them. It locks at that moment even if the till is open.
+- **It can't be stretched.** The end date is inside the link and signed with your private key (ECDSA P-256); the app checks it with the public key in `js/licence-config.js`. Editing the link, clearing the browser, or turning the device clock back does not add days.
+- **Paid customers**: choose **Paid licence** and the number of days (365 by default). Sending a new link before the old one ends extends it.
+- **Who needs a link**: only a new browser. Any browser that already had the app before links existed (saved data or a cloud account) keeps working without one. A new browser opening the site with no link sees **A trial link is needed**.
+- **The signing key** (`pharmacy3d-trial-signing-key.json`) is the only way to make links. Keep it private, out of the repository (`.gitignore` blocks it), and backed up. If it leaks, make a new pair, put the new public key in `js/licence-config.js`, and remove the old one.
+- **Local development**: on `localhost` no link is needed unless `localStorage['pharmacy3d.licenceForce']` is set.
+
 ## Seven-day trial accounts
 - **Trials are given, not self-served.** The Pharmacy 3D team issues a one-time code tied to the customer's e-mail. On the sign-in screen, **Have a trial code?** opens the box for it. There is no open "start a trial" button.
 - **The database owns the clock.** After seven days `p3d_is_member` and `p3d_my_role` stop answering for that shop, so every row policy and every sync write refuses it. The banner and the export screen only show what the server already does.

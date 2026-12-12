@@ -1,6 +1,6 @@
 // Offline support: cache the whole app so it opens and works without internet.
 // Data lives in the browser (IndexedDB), so sales keep working offline.
-const VERSION = 'p3d-review-1';
+const VERSION = 'p3d-licence-1';
 const FILES = [
   './',
   './css/styles.css',
@@ -84,7 +84,7 @@ const FILES = [
   './js/scene3d.js',
   './js/shelves.js',
   './js/staff.js',
-  './js/store.js',
+  './js/store.js', './js/licence.js', './js/licence-config.js', './js/licence-verify.js', './js/make-trial.js', './css/make-trial.css', './make-trial.html',
   './js/sync-ui.js',
   './js/sync.js',
   './js/themes.js',

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'" />
+  <title>Pharmacy 3D · Trial links</title>
+  <link rel="stylesheet" href="css/make-trial.css" />
+</head>
+<body>
+  <main>
+    <h1>Trial links</h1>
+    <p class="sub">Make a link that opens Pharmacy 3D for a set number of days. The link stops working on its end date, on every device, and cannot be extended or edited. Your signing key stays in this browser.</p>
+
+    <section id="keyBox">
+      <h2>1 · Signing key</h2>
+      <p id="keyState" class="state">No key loaded.</p>
+      <label class="file">Load key file (pharmacy3d-trial-signing-key.json)<input id="keyFile" type="file" accept=".json,application/json" /></label>
+      <label class="check"><input id="remember" type="checkbox" checked /> Remember the key in this browser</label>
+      <button id="forget" type="button" class="ghost" hidden>Forget the key on this browser</button>
+    </section>
+
+    <section id="makeBox">
+      <h2>2 · Link</h2>
+      <div class="grid">
+        <label>Client (pharmacy name)<input id="name" type="text" maxlength="80" placeholder="Al-Shifa Pharmacy" /></label>
+        <label>How they reach you (shown in the app)<input id="contact" type="text" maxlength="120" placeholder="WhatsApp 07xx xxx xxxx" /></label>
+        <label>Kind
+          <select id="kind"><option value="trial">Free trial</option><option value="licence">Paid licence</option></select>
+        </label>
+        <label>Days<input id="days" type="number" min="1" max="3650" value="7" /></label>
+      </div>
+      <button id="make" type="button" class="primary" disabled>Make link</button>
+      <div id="out" hidden>
+        <p id="outInfo" class="state"></p>
+        <textarea id="link" rows="4" readonly></textarea>
+        <div class="row"><button id="copy" type="button">Copy link</button><a id="wa" class="btn" target="_blank" rel="noopener">Send on WhatsApp</a></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Links made on this browser</h2>
+      <table id="history"><thead><tr><th>Client</th><th>Kind</th><th>Made</th><th>Ends</th></tr></thead><tbody></tbody></table>
+    </section>
+  </main>
+  <script type="module" src="js/make-trial.js"></script>
+</body>
+</html>
