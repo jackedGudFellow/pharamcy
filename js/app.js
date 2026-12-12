@@ -26,6 +26,7 @@ import { openCashCount } from './cash.js';
 import { startSync, syncConfig, linkedShop, connect, unlinkLocal } from './sync.js';
 import { accountsOn, myMember, onAccountChange } from './cloud.js';
 import { showTrialEnded } from './account-ui.js';
+import { checkLicence, applyLicence, licenceBar, licenceBarClass } from './licence.js';
 import { bindSyncChip, syncSection, bindSyncSection } from './sync-ui.js';
 import { renderQuickTiles, bindQuickTiles, renderParkedBar, askParkLabel, openPricing, openAlternatives } from './quick.js';
 import { parkSale, takeParked } from './store.js';
@@ -120,6 +121,8 @@ function init() {
   if (!tab.owner) showTabNotice('other');
   else if (damagedData()) showDamaged();
   else setTimeout(() => { if (canFocusBehind()) $('#posSearch').focus(); }, 300);
+  applyLicence(renderTrialBar);
+  renderTrialBar();
 }
 
 // While the till still holds the demo catalogue, say so: demo sales and debts
@@ -684,7 +687,13 @@ function trialLeft() {
 function renderTrialBar() {
   const bar = $('#trialBar'); if (!bar) return;
   const tr = trialLeft();
-  if (!tr) { bar.hidden = true; bar.innerHTML = ''; return; }
+  if (!tr) {
+    // No account trial: the countdown of a trial link, if this browser has one.
+    const html = licenceBar();
+    bar.hidden = !html; bar.innerHTML = html;
+    if (html) bar.className = licenceBarClass();
+    return;
+  }
   const label = tr.ended ? t('trialEnded') : `${tr.days} ${t(tr.days === 1 ? 'trialDayLeft' : 'trialDaysLeft')}`;
   bar.className = `trial-bar${tr.ended ? ' ended' : tr.days <= 2 ? ' soon' : ''}`;
   bar.hidden = false;
@@ -1758,4 +1767,6 @@ function bindGlobal() {
   });
 }
 
+// Trial and licence links (js/licence.js): decided before the till starts.
+await checkLicence();
 init();

@@ -8,3 +8,6 @@
 tests/node_modules/
 tests/test-results/
 tests/playwright-report/
+
+# Trial/licence signing keys (make-trial.html). Never commit.
+*signing-key*.json
