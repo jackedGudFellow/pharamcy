@@ -103,7 +103,7 @@ export function parseGS1(raw) {
     gtin,
     ean: gtin.startsWith('0') ? gtin.slice(1) : gtin,
     batch: get('10') || '',
-    expiry: expRaw ? gs1Date(expRaw) : '',
+    expiry: (expRaw && gs1Date(expRaw)) || '',
     serial: get('21') || '',
     fields,
   };

@@ -327,6 +327,17 @@ function applyMove(m) {
   return changes;
 }
 
+const maxSeq = (cur, rows) => rows.reduce((m, r) => (r.seq > m ? r.seq : m), cur || 0);
+function liveHashOf(kind, id) {
+  if (kind === 'drug') { const d = state.drugs.find((x) => x.id === id); return d ? hashOf(drugMeta(d)) : undefined; }
+  if (kind === 'layout') return hashOf(state.layout);
+  if (kind === 'settings') return hashOf(shared());
+  if (kind === 'audit') { const a = (state.audit || []).find((x) => x.id === id); return a ? recHash('audit', a) : undefined; }
+  const key = LISTS[kind];
+  if (key) { const x = (state[key] || []).find((i) => i.id === id); return x ? recHash(kind, x) : undefined; }
+  return undefined;
+}
+
 async function pull() {
   const me = deviceId();
   let changed = 0;
@@ -343,6 +354,8 @@ async function pull() {
     const localHash = meta.shadow?.rec?.[k];
     const remoteHash = remoteHashOf(r);
     if (localHash === remoteHash) continue;
+    // Preserve concurrent local edits made while fetchSince was in flight.
+    if (localHash !== undefined && liveHashOf(r.kind, r.id) !== localHash) continue;
     applyRecord(r.kind, r.id, r.data, r.deleted);
     meta.shadow ||= { rec: {}, bat: {} };
     // What we took from the server is in sync; any local edit made meanwhile still differs and gets sent.
@@ -353,8 +366,8 @@ async function pull() {
     } else meta.shadow.rec[k] = remoteHash;
     changed++;
   }
-  if (drugRows.length) meta.curDrug = Math.max(meta.curDrug || 0, ...drugRows.map((r) => r.seq));
-  if (recRows.length) meta.curRec = Math.max(meta.curRec || 0, ...recRows.map((r) => r.seq));
+  if (drugRows.length) meta.curDrug = maxSeq(meta.curDrug, drugRows);
+  if (recRows.length) meta.curRec = maxSeq(meta.curRec, recRows);
 
   // The records applied above and the bookkeeping that notes them must reach
   // disk together: mark it before waiting on the network, so any save that
@@ -378,7 +391,7 @@ async function pull() {
   }
   meta.pendingMoves = pending.slice(-2000);
   meta.applied = [...applied].slice(-20000);
-  if (moveRows.length) meta.curMove = Math.max(meta.curMove || 0, ...moveRows.map((r) => r.seq));
+  if (moveRows.length) meta.curMove = maxSeq(meta.curMove, moveRows);
 
   saveMeta();
   return changed;
@@ -441,14 +454,23 @@ export async function cloudHasData(shop) {
 export async function connect(mode) {
   const c = syncConfig();
   if (!c) throw new Error('signed out');
+  const prevMeta = JSON.parse(JSON.stringify(meta));
   // Downloading gets a fresh device name so rows this browser wrote before aren't skipped.
   meta = { device: mode === 'download' || !meta.device ? 'dev-' + rid() : meta.device, shop: c.shop, curDrug: 0, curRec: 0, curMove: 0, applied: [], pendingMoves: [], outbox: [], shadow: { rec: {}, bat: {} }, paused: false, since: new Date().toISOString() };
   pushedAt = -1;
   if (mode === 'download') {
-    // Start from nothing; everything comes from the cloud.
+    // Keep a rollback copy so a failed pull never wipes the till's local data.
+    const prev = { drugs: state.drugs, audit: state.audit, parked: state.parked, lists: Object.fromEntries(Object.values(LISTS).map((k) => [k, state[k]])) };
     state.drugs = []; Object.values(LISTS).forEach((k) => { state[k] = []; }); state.audit = []; state.parked = [];
-    saveMeta();
-    await pull();
+    try {
+      await pull();
+    } catch (err) {
+      state.drugs = prev.drugs; state.audit = prev.audit; state.parked = prev.parked;
+      for (const [k, v] of Object.entries(prev.lists)) state[k] = v;
+      meta = prevMeta;
+      saveMeta();
+      throw err;
+    }
     for (const d of state.drugs) derive(d);
     snapshotShadow();
     saveMeta();

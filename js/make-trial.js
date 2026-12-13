@@ -7,8 +7,51 @@ import { verifyToken } from './licence-verify.js';
 
 const $ = (s) => document.querySelector(s);
 const KEY = 'pharmacy3d.signingKey', HIST = 'pharmacy3d.trialLinks', CONTACT = 'pharmacy3d.trialContact';
+const KEY_DB = 'pharmacy3d-signing-key', KEY_STORE = 'keys';
 const DAY = 864e5;
 let signKey = null, kid = '';
+
+// Keep the signing key as a non-extractable CryptoKey in IndexedDB so raw
+// private key bytes are never written to localStorage.
+function openKeyDB() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(KEY_DB, 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore(KEY_STORE); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function saveKeyObj(rec) {
+  const db = await openKeyDB();
+  return new Promise((res, rej) => {
+    const t = db.transaction(KEY_STORE, 'readwrite');
+    t.objectStore(KEY_STORE).put(rec, 'current');
+    t.oncomplete = () => { db.close(); res(); };
+    t.onerror = () => { db.close(); rej(t.error); };
+    t.onabort = () => { db.close(); rej(t.error || new Error('aborted')); };
+  });
+}
+async function loadKeyObj() {
+  const db = await openKeyDB();
+  return new Promise((res, rej) => {
+    const t = db.transaction(KEY_STORE, 'readonly');
+    const req = t.objectStore(KEY_STORE).get('current');
+    t.oncomplete = () => { db.close(); res(req.result || null); };
+    t.onerror = () => { db.close(); rej(t.error); };
+  });
+}
+async function clearKeyObj() {
+  localStorage.removeItem(KEY);
+  try {
+    const db = await openKeyDB();
+    await new Promise((res, rej) => {
+      const t = db.transaction(KEY_STORE, 'readwrite');
+      t.objectStore(KEY_STORE).delete('current');
+      t.oncomplete = () => { db.close(); res(); };
+      t.onerror = () => { db.close(); rej(t.error); };
+    });
+  } catch (_) {}
+}
 
 const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const fmt = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -22,10 +65,11 @@ async function useKey(jwk, remember) {
   if (!pub) throw new Error('This key does not belong to this app (its public half is not in licence-config.js).');
   signKey = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y, d: jwk.d, ext: false }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
   kid = jwk.kid;
-  if (remember) localStorage.setItem(KEY, JSON.stringify(jwk));
+  localStorage.removeItem(KEY);
+  if (remember) await saveKeyObj({ kid, key: signKey });
   state(`Key ${kid} loaded${remember ? ' and remembered on this browser' : ' for this visit'}.`, 'ok');
   $('#make').disabled = false;
-  $('#forget').hidden = !localStorage.getItem(KEY);
+  $('#forget').hidden = !(remember || await loadKeyObj().catch(() => null));
 }
 
 async function sign(payload) {
@@ -45,8 +89,8 @@ $('#keyFile').addEventListener('change', async (e) => {
   catch (err) { state(err.message || 'Could not read that file.', 'bad'); }
   e.target.value = '';
 });
-$('#forget').addEventListener('click', () => {
-  localStorage.removeItem(KEY); signKey = null; $('#make').disabled = true; $('#forget').hidden = true;
+$('#forget').addEventListener('click', async () => {
+  await clearKeyObj(); signKey = null; $('#make').disabled = true; $('#forget').hidden = true;
   state('Key forgotten on this browser.');
 });
 $('#kind').addEventListener('change', () => { $('#days').value = $('#kind').value === 'licence' ? 365 : 7; });
@@ -80,6 +124,16 @@ $('#copy').addEventListener('click', async () => {
 
 $('#contact').value = localStorage.getItem(CONTACT) || '';
 renderHistory();
-const saved = localStorage.getItem(KEY);
-if (saved) useKey(JSON.parse(saved), false).then(() => state(`Key ${kid} remembered on this browser.`, 'ok')).catch(() => state('The remembered key is no longer valid. Load the key file again.', 'bad'));
+const legacy = localStorage.getItem(KEY);
+if (legacy) {
+  // Migrate any previously stored plaintext JWK into a non-extractable IDB CryptoKey.
+  useKey(JSON.parse(legacy), true).then(() => state(`Key ${kid} remembered on this browser.`, 'ok')).catch(() => { localStorage.removeItem(KEY); state('The remembered key is no longer valid. Load the key file again.', 'bad'); });
+} else if (crypto?.subtle) {
+  loadKeyObj().then((rec) => {
+    if (!rec?.key || !LICENCE_KEYS.some((k) => k.kid === rec.kid)) return;
+    signKey = rec.key; kid = rec.kid;
+    $('#make').disabled = false; $('#forget').hidden = false;
+    state(`Key ${kid} remembered on this browser.`, 'ok');
+  }).catch(() => {});
+}
 if (!crypto?.subtle) state('This page needs a secure (https) address to make links.', 'bad');

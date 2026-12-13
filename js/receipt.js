@@ -11,7 +11,7 @@ const L = {
 
 // QR payload the app recognises when scanned back.
 export const saleQrText = (id) => `P3D-SALE:${id}`;
-export const saleIdFromScan = (code) => { const m = /^P3D-SALE:(\S+)$/.exec(String(code || '').trim()); return m ? m[1] : null; };
+export const saleIdFromScan = (code) => { const m = /^P3D-SALE:(\S+)$/i.exec(String(code || '').trim()); return m ? m[1] : null; };
 
 export function qrSvg(text, px = 104) {
   const q = qrcode(0, 'M'); q.addData(text); q.make();

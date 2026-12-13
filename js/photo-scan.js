@@ -277,17 +277,33 @@ export function signName(words, shelf) {
 // ---------- video ----------
 // A clip filmed along one shelf, left to right: a few sharp frames spread over
 // it. Each frame keeps its place in the sequence so positions can be joined.
-export async function videoFrames(file, { count = 6, maxW = 1600, onProgress } = {}) {
+export async function videoFrames(file, { count = 6, maxW = 1600, onProgress, signal } = {}) {
   const url = URL.createObjectURL(file);
   const v = document.createElement('video');
   v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+  const wait = (ev, ms = 10000) => new Promise((res, rej) => {
+    const done = (fn, arg) => { clearTimeout(tm); v.removeEventListener(ev, onOk); v.removeEventListener('error', onErr); signal?.removeEventListener('abort', onAb); fn(arg); };
+    const onOk = () => done(res);
+    const onErr = () => done(rej, new Error('unreadable'));
+    const onAb = () => done(rej, new DOMException('cancelled', 'AbortError'));
+    const tm = setTimeout(() => done(rej, new Error('timeout')), ms);
+    if (signal?.aborted) return onAb();
+    v.addEventListener(ev, onOk, { once: true });
+    v.addEventListener('error', onErr, { once: true });
+    signal?.addEventListener('abort', onAb, { once: true });
+  });
   try {
-    await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = () => rej(new Error('unreadable')); });
+    if (v.readyState < 1) await wait('loadedmetadata');
     if (!(v.duration > 0) || !Number.isFinite(v.duration)) throw new Error('unreadable');
     const frames = [];
     for (let i = 0; i < count; i++) {
-      const t = Math.min(v.duration - 0.05, (v.duration * (i + 0.5)) / count);
-      await new Promise((res) => { v.onseeked = res; v.currentTime = Math.max(0, t); });
+      if (signal?.aborted) throw new DOMException('cancelled', 'AbortError');
+      const target = Math.max(0, Math.min(Math.max(0, v.duration - 0.05), (v.duration * (i + 0.5)) / count));
+      if (Math.abs(v.currentTime - target) >= 0.005 || v.readyState < 2) {
+        const p = wait('seeked', 8000);
+        v.currentTime = target;
+        await p;
+      }
       frames.push(scaled(v, v.videoWidth, v.videoHeight, maxW));
       onProgress?.((i + 1) / count);
     }

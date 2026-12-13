@@ -134,7 +134,7 @@ create or replace view p3d_stock with (security_invoker = true) as
   group by d.shop, d.id, d.name, d.name_ar, d.barcode, d.price;
 
 -- Every change gets a new, higher number so devices can ask "what's new since N?"
-create or replace function p3d_bump() returns trigger language plpgsql as $$
+create or replace function p3d_bump() returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
   new.seq := nextval(pg_get_serial_sequence(format('%I.%I', tg_table_schema, tg_table_name), 'seq'));
   new.updated_at := now();
@@ -207,6 +207,7 @@ declare me uuid := auth.uid(); sid text; mail text; nm text;
 begin
   if me is null then raise exception 'not signed in'; end if;
   if code is not null and code !~ '^ph-[0-9a-f]{24}$' then raise exception 'bad pharmacy code'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(me::text, 1));
   if (select count(*) from p3d_shops s where s.owner = me
         and not exists (select 1 from p3d_trials t where t.shop = s.id and t.status = 'active')) >= 5 then
     raise exception 'too many pharmacies';
@@ -482,6 +483,9 @@ begin
   update auth.users u set encrypted_password = crypt(p_password, gen_salt('bf')), updated_at = now()
     where u.id = p_user and u.raw_app_meta_data->>'p3d_shop' = p_shop;
   if not found then raise exception 'this person made their own account: they can use "Forgot password?" instead'; end if;
+  if to_regclass('auth.sessions') is not null then
+    execute 'delete from auth.sessions where user_id = $1' using p_user;
+  end if;
 end $$;
 
 -- ===== Device writes, checked on the server (7lmiq.md F-02, F-05) =====
@@ -562,7 +566,7 @@ begin
       if k = 'sale' and coalesce((r->'data'->>'total')::numeric, 0) < 0 then raise exception 'a sale total cannot be negative'; end if;
       -- A sale or credit payment is a receipt, not a draft: the same retry is
       -- fine, but a cashier cannot rewrite one that is already recorded.
-      if k in ('sale', 'ledger') and exists (
+      if k in ('sale', 'ledger', 'closing') and exists (
           select 1 from p3d_records x where x.shop = s and x.kind = k and x.id = r->>'id'
             and (x.data is distinct from r->'data' or x.deleted is distinct from coalesce((r->>'deleted')::boolean, false))) then
         raise exception 'a cashier cannot change a recorded %', k;
@@ -624,16 +628,23 @@ begin
   end if;
   if tg_table_name = 'p3d_drugs' then
     if pg_column_size(new.data) > 262144 then raise exception 'trial limit: a medicine row above 256 KB'; end if;
-    if new.deleted then return new; end if;
+    if new.deleted then
+      if new.data is not null then raise exception 'trial limit: deleted row must clear data'; end if;
+      return new;
+    end if;
     select count(*) into n from p3d_drugs where shop = new.shop and not deleted and id <> new.id;
     if n >= 200 then raise exception 'trial limit: 200 medicines'; end if;
   elsif tg_table_name = 'p3d_records' then
     if pg_column_size(new.data) > 262144 then raise exception 'trial limit: a saved row above 256 KB'; end if;
-    if new.deleted then return new; end if;
+    if new.deleted then
+      if new.data is not null then raise exception 'trial limit: deleted row must clear data'; end if;
+      return new;
+    end if;
     select count(*) into n from p3d_records
       where shop = new.shop and not deleted and not (kind = new.kind and id = new.id);
     if n >= 1000 then raise exception 'trial limit: 1000 saved rows'; end if;
   elsif tg_table_name = 'p3d_moves' then
+    if pg_column_size(new.meta) > 16384 then raise exception 'trial limit: move metadata too large'; end if;
     select count(*) into n from p3d_moves where shop = new.shop;
     if n >= 3000 then raise exception 'trial limit: 3000 stock moves'; end if;
   end if;
@@ -656,7 +667,7 @@ drop policy if exists p3d_moves_shop on p3d_moves;
 drop policy if exists p3d_shops_read on p3d_shops;
 create policy p3d_shops_read on p3d_shops for select to authenticated using (p3d_is_member(id));
 drop policy if exists p3d_shops_owner on p3d_shops;
-create policy p3d_shops_owner on p3d_shops for update to authenticated using (p3d_my_role(id) = 'owner') with check (p3d_my_role(id) = 'owner');
+create policy p3d_shops_owner on p3d_shops for update to authenticated using (p3d_my_role(id) = 'owner') with check (p3d_my_role(id) = 'owner' and owner = auth.uid());
 
 drop policy if exists p3d_members_read on p3d_members;
 create policy p3d_members_read on p3d_members for select to authenticated using (p3d_is_member(shop));
@@ -684,7 +695,7 @@ create policy p3d_moves_read on p3d_moves for select to authenticated using (p3d
 revoke all on p3d_shops, p3d_members, p3d_invites, p3d_drugs, p3d_records, p3d_moves, p3d_stock from anon;
 revoke all on p3d_trials from anon, authenticated;
 revoke all on p3d_operators, p3d_trial_codes, p3d_trial_uses from anon, authenticated;
-grant select, update on p3d_shops to authenticated;
+grant select, update (name) on p3d_shops to authenticated;
 grant select, update, delete on p3d_members to authenticated;
 grant select, insert, update, delete on p3d_invites to authenticated;
 revoke insert, update, delete on p3d_drugs, p3d_records, p3d_moves from authenticated;

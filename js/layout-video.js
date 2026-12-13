@@ -317,6 +317,10 @@ export function undoLastVideoLayout() {
     const d = getDrug(p.drugId);
     if (!d) continue;
     if (!p.applied || !sameLoc(d.loc, p.applied)) { skipped++; continue; }
+    if (p.loc) {
+      const u = unitById(p.loc.unit);
+      if (!u || p.loc.level < 0 || p.loc.level >= u.levels || p.loc.slot < 0 || p.loc.slot >= u.slots) { skipped++; continue; }
+    }
     setLocation(d.id, p.loc ? { ...p.loc } : null);
     restored++;
   }
@@ -361,7 +365,7 @@ export async function openVideoLayout() {
         </div>
         <div class="vl-field">
           <label for="vlUnit">${esc(t('videoUnit'))}</label>
-          <select id="vlUnit">${state.layout.units.map((u) => `<option value="${u.id}" ${u.id === last ? 'selected' : ''}>${u.id} · ${esc(unitName(u))}</option>`).join('')}</select>
+          <select id="vlUnit">${state.layout.units.map((u) => `<option value="${esc(u.id)}" ${u.id === last ? 'selected' : ''}>${esc(u.id)} · ${esc(unitName(u))}</option>`).join('')}</select>
         </div>
       </div>
       <div class="vl-status" id="vlStatus" role="status" aria-live="polite" hidden></div>
@@ -439,7 +443,7 @@ export async function openVideoLayout() {
         <small>${esc(r.code)} · ${esc(t('videoFrame'))} ${r.frame + 1}</small>
       </div>
       <div class="vl-loc">
-        <select data-loc="unit" aria-label="${esc(t('unit'))}">${state.layout.units.map((x) => `<option value="${x.id}" ${x.id === u.id ? 'selected' : ''}>${x.id}</option>`).join('')}</select>
+        <select data-loc="unit" aria-label="${esc(t('unit'))}">${state.layout.units.map((x) => `<option value="${esc(x.id)}" ${x.id === u.id ? 'selected' : ''}>${esc(x.id)}</option>`).join('')}</select>
         <select data-loc="level" aria-label="${esc(t('level'))}">${Array.from({ length: u.levels }, (_, i) => `<option value="${i}" ${i === r.loc.level ? 'selected' : ''}>${t('level')} ${i + 1}</option>`).join('')}</select>
         <select data-loc="slot" aria-label="${esc(t('slot'))}">${Array.from({ length: u.slots }, (_, i) => `<option value="${i}" ${i === r.loc.slot ? 'selected' : ''}>${t('slot')} ${i + 1}</option>`).join('')}</select>
       </div>

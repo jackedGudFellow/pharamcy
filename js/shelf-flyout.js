@@ -6,7 +6,7 @@
 // details, click it to jump there, drag a slot onto another to move/swap drugs, and restock a shelf in one tap.
 import { state, status, subscribe, velocity, setLocation, slotOccupants, locLabel } from './store.js';
 import { t, unitName, drugName, money, searchDrugs } from './i18n.js';
-import { $, esc, toast } from './ui.js';
+import { $, esc, toast, hasModal } from './ui.js';
 import { shelfColor } from './themes.js';
 import { suggestOrders } from './orders.js';
 
@@ -102,7 +102,7 @@ export function initShelfFlyout({ onPick, onPickSlot, onFront, onWalk, onFind, o
   pop.innerHTML = `
     <div class="fo-head"><div><b>${esc(t('navShelves'))}</b><span class="fo-sub"></span></div>
       <button type="button" class="fo-pin icon-btn" data-fo-pin></button>
-      <button type="button" class="fo-x icon-btn" data-fo-close title="${esc(t('foClose'))}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <button type="button" class="fo-x icon-btn" data-fo-close title="${esc(t('foClose'))}" aria-label="${esc(t('foClose'))}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="fo-tools">
       <label class="fo-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" autocomplete="off" spellcheck="false" placeholder="${esc(t('foSearch'))}" /></label>
       <span class="fo-seg"><button type="button" data-fo-mode="status">${esc(t('foStock'))}</button><button type="button" data-fo-mode="heat">${esc(t('foHeat'))}</button></span>
@@ -117,8 +117,18 @@ export function initShelfFlyout({ onPick, onPickSlot, onFront, onWalk, onFind, o
 
   const pinIcon = () => {
     const b = pop.querySelector('[data-fo-pin]');
-    b.title = t(S.pinned ? 'foUnpin' : 'foPin'); b.classList.toggle('on', S.pinned);
+    const label = t(S.pinned ? 'foUnpin' : 'foPin');
+    b.title = label; b.setAttribute('aria-label', label); b.classList.toggle('on', S.pinned);
     b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3zM12 14v7"/></svg>';
+  };
+  const syncStatic = () => {
+    pop.setAttribute('aria-label', t('navShelves'));
+    const h = pop.querySelector('.fo-head b'); if (h) h.textContent = t('navShelves');
+    const x = pop.querySelector('[data-fo-close]'); if (x) { x.title = t('foClose'); x.setAttribute('aria-label', t('foClose')); }
+    if (input) { input.placeholder = t('foSearch'); input.setAttribute('aria-label', t('foSearch')); }
+    const sBtn = pop.querySelector('[data-fo-mode="status"]'); if (sBtn) sBtn.textContent = t('foStock');
+    const hBtn = pop.querySelector('[data-fo-mode="heat"]'); if (hBtn) hBtn.textContent = t('foHeat');
+    pinIcon();
   };
 
   function place() {
@@ -139,13 +149,13 @@ export function initShelfFlyout({ onPick, onPickSlot, onFront, onWalk, onFind, o
     backdrop.hidden = !(m === 'sheet' && isOpen);
     pinIcon();
   }
-  function paint() { if (!isOpen) return; renderBody(pop); place(); }
+  function paint() { if (!isOpen) return; syncStatic(); renderBody(pop); place(); }
 
   function show() {
     clearTimeout(closeT);
     if (isOpen) return;
     isOpen = true;
-    pop.hidden = false; applyMode(); renderBody(pop); place();
+    pop.hidden = false; applyMode(); syncStatic(); renderBody(pop); place();
     document.body.classList.add('fo-open'); anchor.setAttribute('aria-expanded', 'true');
     requestAnimationFrame(() => pop.classList.add('on'));
     const g = window.gsap;
@@ -176,7 +186,7 @@ export function initShelfFlyout({ onPick, onPickSlot, onFront, onWalk, onFind, o
   }, true);
   backdrop.addEventListener('click', () => hide(true));
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !isOpen) return;
+    if (e.key !== 'Escape' || !isOpen || hasModal()) return;
     if (e.target === input && S.q) return;           // the search box handles its own Esc
     if (panelMode() !== 'dock') { hide(); anchor.focus({ preventScroll: true }); }
   });

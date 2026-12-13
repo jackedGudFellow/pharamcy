@@ -7,6 +7,7 @@
        attributes the app already uses. Vercel adds the same policy as a header. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' data: blob:; connect-src 'self' data: https://*.supabase.co wss://*.supabase.co http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; worker-src 'self' blob:; manifest-src 'self'" />
   <title>Pharmacy 3D — POS & virtual pharmacy</title>
+  <meta name="description" content="Pharmacy point of sale with barcode scanning, FEFO batches, customers, supplier orders, and an interactive 3D virtual pharmacy." />
   <meta name="theme-color" content="#1d1b20" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6z' fill='white'/%3E%3C/svg%3E" />
   <link rel="manifest" href="manifest.webmanifest" />
@@ -22,7 +23,7 @@
   <script src="js/boot.js"></script>
 </head>
 <body>
-  <a class="skip-link" href="#mainContent">Skip to main content</a>
+  <a class="skip-link" href="#mainContent" data-t="skipToMain">Skip to main content</a>
   <div class="app">
     <aside class="sidebar">
       <div class="brand">
@@ -95,10 +96,10 @@
             <div class="cart-foot">
               <div class="totals">
                 <div class="row"><span data-t="subtotal"></span><b id="tSub">0</b></div>
-                <div class="row"><span data-t="discount"></span><input id="discount" type="text" inputmode="decimal" value="0" aria-label="Discount (amount or %)" placeholder="0 or 10%" /></div>
+                <div class="row"><label for="discount" data-t="discount"></label><input id="discount" type="text" inputmode="decimal" value="0" aria-label="Discount (amount or %)" placeholder="0 or 10%" /></div>
                 <div class="row muted cost-profit fin till"><span><span data-t="cost"></span> <span id="tCost">0</span></span><span class="profit"><span data-t="profit"></span> <b id="tProfit">0</b></span></div>
                 <div class="row grand"><span data-t="total"></span><b id="tTotal">0</b></div>
-                <div class="row"><span data-t="paid"></span><input id="paidInput" type="number" min="0" step="250" placeholder="0" /></div>
+                <div class="row"><label for="paidInput" data-t="paid"></label><input id="paidInput" type="number" min="0" step="250" placeholder="0" /></div>
                 <div class="quick-cash" id="quickCash"></div>
                 <div class="row change" id="changeRow" hidden><span id="changeLabel" data-t="change"></span><b id="tChange">0</b></div>
               </div>

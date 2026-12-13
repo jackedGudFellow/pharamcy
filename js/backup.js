@@ -37,6 +37,7 @@ const tx = async (mode, fn, store = STORE) => {
     const out = fn(t.objectStore(store));
     t.oncomplete = () => res(out instanceof IDBRequest ? out.result : out);
     t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error || new Error('Transaction aborted'));
   });
 };
 const getMeta = (k) => tx('readonly', (s) => s.get(k), META).catch(() => undefined);

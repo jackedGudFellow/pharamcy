@@ -15,7 +15,7 @@ export function renderQuickTiles(box) {
     ? `<div class="qt-head"><span>${t('quickSale')}</span><small>${t('quickHint')}</small><button class="link-btn" data-qt-toggle>${hidden ? t('show') : t('hide')}</button></div>
        <div class="qt-grid">${tiles.map(({ d, pinned }, i) => {
         const out = sellable(d) <= 0;
-        return `<button class="qt ${out ? 'is-out' : ''}" data-qt="${d.id}" style="--c:${d.color};animation-delay:${i * 22}ms" title="${esc(drugName(d))}">
+        return `<button class="qt ${out ? 'is-out' : ''}" data-qt="${esc(d.id)}" style="--c:${d.color};animation-delay:${i * 22}ms" title="${esc(drugName(d))}">
           ${pinned ? '<span class="qt-pin">📌</span>' : ''}
           <span class="qt-name">${esc(drugName(d))}</span>
           <span class="qt-price">${money(d.price)}</span>
@@ -26,7 +26,7 @@ export function renderQuickTiles(box) {
 
 export function bindQuickTiles(box, { onAdd, onPrices }) {
   let pressTimer = null, longPressed = false;
-  const pin = (id) => { const on = togglePin(id); toast(`${drugName(getDrug(id))}: ${on ? t('pinned') : t('unpinned')}`, 'info'); };
+  const pin = (id) => { const d = getDrug(id); if (!d) return; const on = togglePin(id); toast(`${drugName(d)}: ${on ? t('pinned') : t('unpinned')}`, 'info'); };
   box.addEventListener('click', (e) => {
     if (e.target.closest('[data-set-prices]')) return onPrices();
     if (e.target.closest('[data-qt-toggle]')) { setSetting('quickHidden', !state.settings.quickHidden); renderQuickTiles(box); return; }
@@ -55,7 +55,7 @@ export function renderParkedBar(box) {
       const items = p.cart.reduce((s, c) => s + c.qty, 0);
       const total = p.cart.reduce((s, c) => s + (getDrug(c.id)?.price || 0) * c.qty, 0);
       const who = p.customerId ? getCustomer(p.customerId)?.name : p.label;
-      return `<button class="pk" data-resume="${p.id}"><b>${esc(who || new Date(p.at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }))}</b><small>${items} ${t('items')} · ${money(total)}</small></button>`;
+      return `<button class="pk" data-resume="${esc(p.id)}"><b>${esc(who || new Date(p.at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }))}</b><small>${items} ${t('items')} · ${money(total)}</small></button>`;
     }).join('')}`
     : '';
 }
@@ -117,7 +117,7 @@ export async function openPricing({ onlyMissing } = {}) {
       <div class="pr-row pr-headrow"><span>${t('name')}</span><span>${t('cost')}</span><span>${t('price')}</span><span>${t('margin')}</span></div>
       ${list.map((d) => {
         const c = val(d, 'cost'), p = val(d, 'price'), mg = marginOf(c, p);
-        return `<div class="pr-row ${edits.has(d.id) ? 'changed' : ''} ${p > 0 ? '' : 'empty'}" data-id="${d.id}">
+        return `<div class="pr-row ${edits.has(d.id) ? 'changed' : ''} ${p > 0 ? '' : 'empty'}" data-id="${esc(d.id)}">
           <div class="pr-name"><span class="swatch" style="background:${d.color}"></span><div><b>${esc(drugName(d))}</b><small>${esc(d.generic || '')}${d.confirm ? ` · <span class="pill low">${t('checkName')}</span>` : ''}</small></div></div>
           <input type="number" inputmode="numeric" min="0" step="250" data-k="cost" value="${c || ''}" placeholder="0" />
           <input type="number" inputmode="numeric" min="0" step="250" data-k="price" value="${p || ''}" placeholder="—" />
@@ -200,7 +200,7 @@ export function openAlternatives(drug, { onAdd, onLocate, onDetail }) {
       const diff = a.price - drug.price;
       const divider = kind !== lastKind ? ((lastKind = kind), `<div class="${kind === 'exact' ? 'alt-intro' : 'alt-divider'}" data-alt-group="${kind}">${HEAD[kind]}</div>`) : '';
       const note = missing.length ? `<small class="alt-missing">${t('altWithout')}: ${esc(missing.join(', '))}</small>` : '';
-      return divider + `<div class="alt-card ${kind === 'exact' ? '' : 'combo'}" data-alt="${a.id}" data-kind="${kind}" style="--c:${a.color}">
+      return divider + `<div class="alt-card ${kind === 'exact' ? '' : 'combo'}" data-alt="${esc(a.id)}" data-kind="${kind}" style="--c:${a.color}">
         <div class="ac-main"><b>${esc(drugName(a))}</b><small>${esc(a.generic || '')}</small>${note}
           <div class="ac-meta"><span class="pill loc">📍 ${esc(locLabel(a.loc))}</span><span>${sellable(a)} ${t('units')}</span>
           ${drug.price > 0 && diff ? `<span class="${diff > 0 ? 'up' : 'down'}">${diff > 0 ? '+' : '−'}${money(Math.abs(diff))}</span>` : ''}</div></div>

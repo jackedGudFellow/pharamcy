@@ -34,20 +34,38 @@ export function linkLabels(root) {
   }
 }
 export function openModal({ title, body, footer = '', wide = false, onClose } = {}) {
+  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const titleId = `modal-title-${++fieldSeq}`;
   const wrap = document.createElement('div');
   wrap.className = 'modal-wrap';
   wrap.innerHTML = `
-    <div class="modal ${wide ? 'modal-wide' : ''}" role="dialog" aria-modal="true">
-      <header class="modal-head"><h3>${esc(title)}</h3><button class="icon-btn" data-close aria-label="${t('close')}">✕</button></header>
+    <div class="modal ${wide ? 'modal-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="${titleId}" tabindex="-1">
+      <header class="modal-head"><h3 id="${titleId}">${esc(title)}</h3><button class="icon-btn" data-close aria-label="${esc(t('close'))}">✕</button></header>
       <div class="modal-body"></div>
       ${footer ? `<footer class="modal-foot">${footer}</footer>` : ''}
     </div>`;
   const bodyEl = $('.modal-body', wrap);
+  const dialogEl = $('.modal', wrap);
   if (typeof body === 'string') bodyEl.innerHTML = body; else if (body) bodyEl.appendChild(body);
   document.body.appendChild(wrap);
   linkLabels(wrap);
-  new MutationObserver(() => linkLabels(wrap)).observe(bodyEl, { childList: true, subtree: true });
-  requestAnimationFrame(() => wrap.classList.add('open'));
+  const obs = new MutationObserver(() => linkLabels(wrap));
+  obs.observe(bodyEl, { childList: true, subtree: true });
+  requestAnimationFrame(() => {
+    wrap.classList.add('open');
+    if (wrap.isConnected && !wrap.contains(document.activeElement)) dialogEl.focus({ preventScroll: true });
+  });
+  // Keep Tab navigation inside the topmost open dialog.
+  const onKey = (e) => {
+    if (e.key !== 'Tab' || modalStack[modalStack.length - 1] !== api) return;
+    const focusables = $$('a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])', dialogEl)
+      .filter((el) => el.offsetParent !== null);
+    if (!focusables.length) { e.preventDefault(); dialogEl.focus(); return; }
+    const first = focusables[0], last = focusables[focusables.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === dialogEl)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
+  document.addEventListener('keydown', onKey);
   // Once a dialog starts closing, clicks on it are swallowed while it fades out:
   // a double-click on "Return", "Receive delivery", "Save payment"… used to run
   // the action twice (two refunds, stock booked twice).
@@ -56,11 +74,14 @@ export function openModal({ title, body, footer = '', wide = false, onClose } = 
   const close = () => {
     if (!wrap.isConnected || closing) return;
     closing = true;
+    obs.disconnect();
+    document.removeEventListener('keydown', onKey);
     wrap.addEventListener('click', swallow, true);
     wrap.addEventListener('pointerdown', swallow, true);
     wrap.classList.remove('open');
     modalStack = modalStack.filter((m) => m !== api);
     onClose && onClose();
+    if (opener && opener.isConnected && !hasModal()) opener.focus({ preventScroll: true });
     setTimeout(() => wrap.remove(), 250);
   };
   wrap.addEventListener('mousedown', (e) => { if (e.target === wrap) close(); });

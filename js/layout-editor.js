@@ -1,8 +1,9 @@
 // Layout editor: move, rotate, resize, add and remove shelves in the 3D store.
 import { state, unitById, updateUnit, addUnit, removeUnit, resetLayout } from './store.js';
 import { t, unitName, isAr } from './i18n.js';
-import { $, esc, confirmBox, toast } from './ui.js';
+import { $, esc, confirmBox, toast, linkLabels } from './ui.js';
 import { shelfColor } from './themes.js';
+import { requirePharmacist } from './staff.js';
 
 let ctx, editing = false, sel = null;
 
@@ -15,7 +16,8 @@ export function bindLayoutEditor(c) {
 
 export function isEditingLayout() { return editing; }
 
-function start() {
+async function start() {
+  if (!(await requirePharmacist('reasonVideoLayout'))) return;
   const scene = ctx.scene(); if (!scene) return;
   scene.cb.onUnitSelect = (id) => { sel = id; render(); };
   scene.cb.onUnitMoved = (id, x, z) => updateUnit(id, { x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10 });
@@ -50,21 +52,22 @@ function render() {
       <div class="note">${t('layoutHint')}</div>
       <div class="detail-actions" style="margin:0"><button class="btn sm" data-add="shelf">＋ ${t('addShelf')}</button><button class="btn sm" data-add="gondola">＋ ${t('addGondola')}</button><button class="btn sm" data-add="fridge">＋ ${t('addFridge')}</button><button class="btn sm" data-add="cabinet">＋ ${t('addCabinet')}</button></div>
       ${u ? `
-        <div class="slot-info"><div class="si-title"><span class="pill loc" style="background:${shelfColor(u, state.settings.theme)};color:#fff;border:0">${u.id}</span>${esc(unitName(u))}</div>${n} ${t('lines')}</div>
+        <div class="slot-info"><div class="si-title"><span class="pill loc" style="background:${esc(shelfColor(u, state.settings.theme))};color:#fff;border:0">${esc(u.id)}</span>${esc(unitName(u))}</div>${n} ${t('lines')}</div>
         <div class="fields">
           <div class="field"><label>${t('name')}</label><input data-k="name" value="${esc(u.name)}" /></div>
           <div class="field"><label>${t('nameAr')}</label><input data-k="nameAr" dir="rtl" value="${esc(u.nameAr || '')}" /></div>
           <div class="field"><label>${t('width')} · <b data-wv>${u.width}</b></label><input type="range" min="1" max="6" step="0.2" data-k="width" value="${u.width}" /></div>
-          <div class="field"><label>${t('color')}</label><input type="color" data-k="color" value="${shelfColor(u, state.settings.theme)}" ${themed ? 'disabled' : ''} /></div>
+          <div class="field"><label>${t('color')}</label><input type="color" data-k="color" value="${esc(shelfColor(u, state.settings.theme))}" ${themed ? 'disabled' : ''} /></div>
           <div class="field full"><label class="toggle"><input type="checkbox" data-k="themed" ${themed ? 'checked' : ''} /> ${t('matchTheme')}</label></div>
           <div class="field"><label>${t('levels')}</label><input type="number" min="1" max="7" data-k="levels" value="${u.levels}" /></div>
           <div class="field"><label>${t('slots')}</label><input type="number" min="1" max="12" data-k="slots" value="${u.slots}" /></div>
         </div>
         <div class="detail-actions" style="margin:0"><button class="btn sm" data-rot="-1">⟲ ${t('rotate')}</button><button class="btn sm" data-rot="1">⟳ ${t('rotate')}</button><span style="flex:1"></span><button class="btn sm danger" data-remove>${t('removeShelf')}</button></div>`
       : `<div class="slot-info" style="color:var(--muted)">${t('pickShelf')}</div>`}
-      <div class="legend-list">${state.layout.units.map((x) => `<button class="legend-item" data-sel="${x.id}"><i style="background:${shelfColor(x, state.settings.theme)}">${x.id}</i>${esc(unitName(x))}<span>${x.levels}×${x.slots}</span></button>`).join('')}</div>
+      <div class="legend-list">${state.layout.units.map((x) => `<button class="legend-item" data-sel="${esc(x.id)}"><i style="background:${esc(shelfColor(x, state.settings.theme))}">${esc(x.id)}</i>${esc(unitName(x))}<span>${x.levels}×${x.slots}</span></button>`).join('')}</div>
       <button class="link-btn" data-reset style="align-self:flex-start">${t('resetLayout')}</button>
     </div>`;
+  linkLabels(p);
   p.onclick = async (e) => {
     const scene = ctx.scene();
     if (e.target.closest('[data-done]')) return stop();

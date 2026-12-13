@@ -9,7 +9,7 @@ let dataVersion = 0;
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 
-const EMPTY = { audit: [], settings: {}, customers: [], ledger: [], suppliers: [], orders: [], writeoffs: [], parked: [], staff: [], closings: [], invoices: [] };
+const EMPTY = { sales: [], audit: [], settings: {}, customers: [], ledger: [], suppliers: [], orders: [], writeoffs: [], parked: [], staff: [], closings: [], invoices: [] };
 // The audit trail is kept, not trimmed to the last few hundred entries. This cap
 // only stops it growing without limit on a very busy till.
 const AUDIT_KEEP = 50000;
@@ -532,8 +532,8 @@ export function receiveStock(id, { batch, expiry, qty, cost, price }, quiet, ref
   const before = { cost: d.cost, price: d.price };
   const same = d.batches.find((b) => b.batch === batch && b.expiry === expiry);
   if (same) same.qty += qty; else d.batches.push({ id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4), batch, expiry, qty });
-  if (cost) d.cost = cost;
-  if (price) d.price = price;
+  if (cost > 0) d.cost = cost;
+  if (price > 0) d.price = price;
   derive(d); notePrice(d, before, ref);
   log('receive', `${d.name}: +${qty} (${batch}, ${expiry || '—'})`);
   if (!quiet) emit('drugs', { updated: id });
@@ -561,7 +561,11 @@ export function setStockTotal(d, qty, { expiry, batch } = {}) {
     const add = qty - total;
     const same = expiry !== undefined && d.batches.find((b) => b.expiry === expiry && (batch === undefined || b.batch === batch));
     if (expiry && !same) d.batches.push({ id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4), batch: batch || 'COUNT', expiry, qty: add });
-    else (same || d.batches.find((b) => !isExpired(b)) || d.batches[d.batches.length - 1]).qty += add;
+    else {
+      const target = same || d.batches.find((b) => !isExpired(b)) || d.batches[d.batches.length - 1];
+      if (target) target.qty += add;
+      else d.batches.push({ id: uid('b'), batch: batch || 'COUNT', expiry: expiry || '', qty: add });
+    }
   } else if (qty < total) {
     let remove = total - qty;
     for (const b of d.batches) { const take = Math.min(Math.max(0, b.qty), remove); b.qty -= take; remove -= take; if (!remove) break; }
@@ -577,9 +581,11 @@ export function updateDrug(id, patch) {
   const { qty, expiry, batch, batches, ...rest } = patch;
   if ('barcodes' in rest) rest.barcodes = cleanCodes(rest.barcodes, rest.barcode ?? drug.barcode);
   Object.assign(drug, rest);
+  sanitizeDrug(drug);
   if (batches) drug.batches = batches;
   else if (qty !== undefined || expiry !== undefined || batch !== undefined) {
     // Expiry / batch from the form describe the earliest batch (the one it shows).
+    if (!drug.batches.length) drug.batches.push({ id: uid('b'), batch: batch || 'B1', expiry: expiry || '', qty: 0 });
     const first = drug.batches[0];
     if (expiry !== undefined) first.expiry = expiry;
     if (batch !== undefined) first.batch = batch;
@@ -699,9 +705,11 @@ export function refundSale(saleId, lines, reason = '') {
     if (!it || q <= 0) continue;
     const d = getDrug(id);
     if (d) {
-      let left = q;
+      let skip = returnedQty(sale, id), left = q;
       for (const ub of [...(it.batches || [])].reverse()) {
-        const put = Math.min(left, ub.qty); if (!put) continue;
+        const avail = Math.max(0, ub.qty - skip);
+        skip = Math.max(0, skip - ub.qty);
+        const put = Math.min(left, avail); if (!put) continue;
         const b = d.batches.find((x) => x.batch === ub.batch && x.expiry === ub.expiry);
         if (b) b.qty += put; else d.batches.push({ id: uid('b'), batch: ub.batch, expiry: ub.expiry, qty: put });
         left -= put;
@@ -829,8 +837,8 @@ const invoiceCode = (v) => String(v ?? '')
   .replace(/[۰-۹]/g, (c) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c))
   .toUpperCase().replace(/[^A-Z0-9]/g, '');
 export const getInvoice = (id) => (state.invoices || []).find((i) => i.id === id);
-export const invoiceLinesTotal = (lines) => (lines || []).reduce((sum, l) => sum + Math.max(0, Number(l.qty) || 0) * Math.max(0, Number(l.cost) || 0), 0);
-export const invoiceLinesSale = (lines) => (lines || []).reduce((sum, l) => sum + Math.max(0, Number(l.qty) || 0) * Math.max(0, Number(l.price) || 0), 0);
+export const invoiceLinesTotal = (lines) => (lines || []).reduce((sum, l) => (l?.skip ? sum : sum + Math.max(0, Number(l.qty) || 0) * Math.max(0, Number(l.cost) || 0)), 0);
+export const invoiceLinesSale = (lines) => (lines || []).reduce((sum, l) => (l?.skip ? sum : sum + Math.max(0, Number(l.qty) || 0) * Math.max(0, Number(l.price) || 0)), 0);
 
 // Same supplier and number (punctuation and letter variants ignored). This is
 // the duplicate check the review screen runs before booking a second delivery.
@@ -972,7 +980,7 @@ export function confirmInvoice(draft, { allowDuplicate = false, pricesChecked = 
 // ---------- write-offs ----------
 export function writeOff(drugId, batchId, qty, reason = 'expired') {
   const d = getDrug(drugId); if (!d) return;
-  const b = d.batches.find((x) => x.id === batchId) || d.batches[0]; if (!b) return;
+  const b = batchId ? d.batches.find((x) => x.id === batchId) : d.batches[0]; if (!b) return;
   const q = Math.min(qty ?? b.qty, b.qty); if (q <= 0) return;
   b.qty -= q;
   state.writeoffs.push({ id: uid('W'), at: new Date().toISOString(), drugId, name: d.name, batch: b.batch, expiry: b.expiry, qty: q, cost: d.cost, value: q * d.cost, reason, by: who() });
@@ -1015,7 +1023,15 @@ export function removeUnit(id) {
   state.layout.units = state.layout.units.filter((u) => u.id !== id);
   log('layout', `removed ${id}`); emit('layout', {});
 }
-export function resetLayout() { state.layout = clone(LAYOUT); emit('layout', {}); }
+export function resetLayout() {
+  state.layout = clone(LAYOUT);
+  for (const d of state.drugs) {
+    if (!d.loc) continue;
+    const u = state.layout.units.find((x) => x.id === d.loc.unit);
+    if (!u || d.loc.level < 0 || d.loc.level >= u.levels || d.loc.slot < 0 || d.loc.slot >= u.slots) d.loc = null;
+  }
+  emit('layout', {});
+}
 
 export function upsertMany(rows) {
   let added = 0, updated = 0, skipped = 0;
@@ -1029,13 +1045,14 @@ export function upsertMany(rows) {
     if (existing) {
       const { qty, expiry, batch, ...rest } = row;
       Object.assign(existing, Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined && v !== '')));
+      sanitizeDrug(existing);
       // The stock column is what's on the shelf now, not a delivery: importing the
       // same sheet twice leaves the stock as it is (it used to add it again).
       if (qty !== undefined) setStockTotal(existing, qty, { expiry, batch: batch || (expiry ? 'IMP' : undefined) });
-      derive(existing); updated++;
+      derive(existing); dataVersion++; updated++;
     } else {
       state.drugs.push(normalize({ id: 'd' + Date.now().toString(36) + added, minStock: 5, form: 'box', color: '#0f766e', ...row }));
-      added++;
+      dataVersion++; added++;
     }
   }
   log('import', `${added} added, ${updated} updated${skipped ? `, ${skipped} skipped` : ''}`);
@@ -1059,12 +1076,13 @@ export function resetDemo() { const keep = { ...state.settings }; const staff = 
 // PIN and recovery verifiers are secrets: a 4-6 digit PIN can be brute-forced
 // offline from its hash. Files that leave the device never carry them.
 const SECRET_STAFF = ['salt', 'pinHash', 'kdf', 'kdfIterations', 'pinLen'];
-export function shareableSnapshot() {
-  const snap = clone(snapshot());
-  snap.staff = (snap.staff || []).map((m) => { const c = { ...m }; SECRET_STAFF.forEach((k) => delete c[k]); return c; });
+export function redactSnapshot(raw) {
+  const snap = clone(raw || {});
+  if (Array.isArray(snap.staff)) snap.staff = snap.staff.map((m) => { const c = { ...m }; SECRET_STAFF.forEach((k) => delete c[k]); return c; });
   if (snap.settings) delete snap.settings.recovery;
   return snap;
 }
+export function shareableSnapshot() { return redactSnapshot(snapshot()); }
 export function exportJSON() { return JSON.stringify(shareableSnapshot(), null, 2); }
 // A backup carries the keys snapshot() writes and nothing else. Checked before
 // any of it touches the live state, so a crafted or corrupt file is refused and
@@ -1143,9 +1161,9 @@ export function daysToExpiry(drug) {
 }
 
 export function status(drug) {
+  if (drug.qty <= 0) return 'out';
   const days = daysToExpiry(drug);
   if (days < 0) return 'expired';
-  if (drug.qty <= 0) return 'out';
   if (days <= (state.settings.expiryDays || 60)) return 'expiring';
   if (drug.qty <= drug.minStock) return 'low';
   return 'ok';
@@ -1181,8 +1199,13 @@ export function interactionsFor(ids) {
   const out = [];
   for (let i = 0; i < keys.length; i++) {
     for (let j = i + 1; j < keys.length; j++) {
+      const seenRule = new Set();
       for (const r of INTERACTIONS) {
-        if ((has(keys[i], r.a) && has(keys[j], r.b)) || (has(keys[i], r.b) && has(keys[j], r.a))) { out.push({ ...r, drugs: [keys[i], keys[j]] }); break; }
+        if ((has(keys[i], r.a) && has(keys[j], r.b)) || (has(keys[i], r.b) && has(keys[j], r.a))) {
+          if (seenRule.has(r.en)) continue;
+          seenRule.add(r.en);
+          out.push({ ...r, drugs: [keys[i], keys[j]] });
+        }
       }
     }
   }
@@ -1233,7 +1256,7 @@ export function forecast(drug) {
 // ---------- quick-sale tiles ----------
 // Pinned drugs first, then the best sellers of the last 30 days, up to n tiles.
 export function quickTiles(n = 12) {
-  const pins = (state.settings.quickPins || []).map(getDrug).filter(Boolean);
+  const pins = (state.settings.quickPins || []).map(getDrug).filter((d) => d && d.price > 0);
   const from = new Date(); from.setDate(from.getDate() - 30);
   const sold = {};
   salesBetween(from, new Date(Date.now() + 864e5)).forEach((s) => s.type !== 'refund' && s.items.forEach((i) => { sold[i.id] = (sold[i.id] || 0) + i.qty; }));
@@ -1242,7 +1265,7 @@ export function quickTiles(n = 12) {
   return [...pins.map((d) => ({ d, pinned: true })), ...top.map((d) => ({ d, pinned: false }))].slice(0, n);
 }
 export function togglePin(id) {
-  const pins = [...(state.settings.quickPins || [])];
+  const pins = (state.settings.quickPins || []).filter((pid) => pid === id || getDrug(pid));
   const i = pins.indexOf(id);
   if (i >= 0) pins.splice(i, 1); else pins.unshift(id);
   setSetting('quickPins', pins.slice(0, 12));
@@ -1317,10 +1340,10 @@ export function cashSince(from) {
   }
   return { sales, refunds, payments, card, net: sales - refunds + payments };
 }
-export const closings = () => state.closings || [];
+export const closings = () => (state.closings || []).filter(mine).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 export function closeDay(rec) {
-  const c = { id: uid('z'), at: new Date().toISOString(), by: who(), ...rec };
-  state.closings = [...closings(), c];
+  const c = { id: uid('z'), at: new Date().toISOString(), by: who(), till: tillId(), ...rec };
+  state.closings = [...(state.closings || []), c];
   log('close-day', `float ${c.float} · expected ${c.expected} · counted ${c.counted} · ${c.diff >= 0 ? 'over' : 'short'} ${Math.abs(c.diff)}${c.note ? ' · ' + c.note : ''}`);
   emit('closings'); return c;
 }
@@ -1340,40 +1363,53 @@ export const ALLERGY_GROUPS = {
 };
 const ALLERGY_ALIASES = { penicillins: 'penicillin', amoxil: 'penicillin', cephalosporins: 'cephalosporin', sulpha: 'sulfa', sulfonamide: 'sulfa', sulfonamides: 'sulfa', nsaids: 'nsaid', 'anti-inflammatory': 'nsaid', quinolones: 'quinolone', fluoroquinolone: 'quinolone', macrolides: 'macrolide', tetracyclines: 'tetracycline', opioid: 'codeine', opioids: 'codeine',
   'بنسلين': 'penicillin', 'البنسلين': 'penicillin', 'سلفا': 'sulfa', 'اسبرين': 'nsaid', 'أسبرين': 'nsaid', 'بروفين': 'nsaid' };
-const drugText = (d) => `${d.ingredientKey || ''} ${d.generic || ''} ${d.name || ''}`.toLowerCase().replace(/[-_]/g, ' ');
-const hasWord = (text, w) => new RegExp(`(^|[^a-z])${w.replace(/-/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z]|$)`).test(text);
+const normAr = (s) => String(s || '').toLowerCase()
+  .replace(/[\u064b-\u065f\u0670]/g, '')
+  .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+  .replace(/[-_]/g, ' ');
+const drugText = (d) => normAr(`${d.ingredientKey || ''} ${d.generic || ''} ${d.name || ''} ${d.nameAr || ''}`);
+const hasWord = (text, w) => new RegExp(`(^|[^\\p{L}])${normAr(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\p{L}]|$)`, 'u').test(text);
 export function allergyWarnings(customer, ids) {
   // Matching is case-insensitive; messages show the allergy as it was typed
   // ("NSAIDs", not "nsaids").
   const typed = String(customer?.allergies || '').split(/[,،;\n]+/).map((w) => w.trim()).filter(Boolean);
-  const words = typed.map((w) => w.toLowerCase());
+  const words = typed.map((w) => normAr(w).trim());
   if (!words.length) return [];
   const out = [];
   for (const id of [...new Set(ids)]) {
     const d = getDrug(id); if (!d) continue;
     const text = drugText(d);
+    let direct = null, crossHit = null;
     for (const [i, w] of words.entries()) {
-      const key = ALLERGY_ALIASES[w] || w;
+      const bare = w.startsWith('ال') && w.length > 4 ? w.slice(2) : w;
+      const key = ALLERGY_ALIASES[w] || ALLERGY_ALIASES[bare] || w;
       const group = ALLERGY_GROUPS[key];
       const hit = group ? group.find((g) => hasWord(text, g)) : (w.length >= 4 && hasWord(text, w) ? w : null);
-      if (hit) { out.push({ drug: d, allergy: typed[i], via: hit, level: 'high' }); break; }
+      if (hit) { direct = { drug: d, allergy: typed[i], via: hit, level: 'high' }; break; }
       // Cross-reactions: some people allergic to penicillin react to cephalosporins,
       // and aspirin allergy often extends to other anti-inflammatories (NSAIDs).
-      const cross = { penicillin: 'cephalosporin', aspirin: 'nsaid' }[key];
-      const via = cross && ALLERGY_GROUPS[cross].find((g) => hasWord(text, g));
-      if (via) { out.push({ drug: d, allergy: typed[i], via, level: 'medium' }); break; }
+      if (!crossHit) {
+        const cross = { penicillin: 'cephalosporin', aspirin: 'nsaid' }[key];
+        const via = cross && ALLERGY_GROUPS[cross].find((g) => hasWord(text, g));
+        if (via) crossHit = { drug: d, allergy: typed[i], via, level: 'medium' };
+      }
     }
+    if (direct) out.push(direct);
+    else if (crossHit) out.push(crossHit);
   }
   return out;
 }
 
 // Two different products in one sale with the same active ingredient (e.g. two paracetamols).
 export function duplicateIngredients(ids) {
-  const list = [...new Set(ids)].map(getDrug).filter((d) => d && d.ingredientKey && !/vitamin|multivit|supplement/i.test(d.category || ''));
+  const list = [...new Set(ids)].map(getDrug).filter((d) => d && (d.ingredientKey || d.generic) && !/vitamin|multivit|supplement/i.test(d.category || ''));
+  const tokens = (d) => [d.ingredientKey, ...(d.generic || '').split(/\s*[+,/&]\s*/)].map((k) => normAr(k).trim()).filter((k) => k.length > 3);
   const out = [];
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
     const a = list[i], b = list[j];
-    const shared = [a.ingredientKey, ...(a.generic || '').toLowerCase().split(/\s*\+\s*/)].find((k) => k && k.length > 3 && (k === b.ingredientKey || hasWord(drugText(b), k.toLowerCase())));
+    const ta = drugText(a), tb = drugText(b);
+    const shared = tokens(a).find((k) => k === normAr(b.ingredientKey).trim() || hasWord(tb, k))
+      || tokens(b).find((k) => k === normAr(a.ingredientKey).trim() || hasWord(ta, k));
     if (shared) out.push({ drugs: [a, b], ingredient: shared });
   }
   return out;

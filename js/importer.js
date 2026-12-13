@@ -49,16 +49,22 @@ export const parseCellDate = (v) => toISODate(v); // for tests
 let xlsxLoading;
 function loadXLSX() {
   if (window.XLSX) return Promise.resolve(window.XLSX);
-  xlsxLoading ||= new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'vendor/xlsx.min.js'; s.onload = () => res(window.XLSX); s.onerror = rej; document.head.appendChild(s); });
+  xlsxLoading ||= new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'vendor/xlsx.min.js'; s.onload = () => res(window.XLSX); s.onerror = (e) => { xlsxLoading = null; s.remove(); rej(e); }; document.head.appendChild(s); });
   return xlsxLoading;
 }
 
+function validISO(y, m, d) {
+  if (!(y >= 2000 && y <= 2099) || m < 1 || m > 12 || d < 1 || d > 31) return '';
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return '';
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
 function toISODate(v) {
   if (!v) return '';
   if (v instanceof Date && !isNaN(v)) return new Date(v.getTime() - v.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
-  const s = String(v).trim();
-  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/); if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
-  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/); if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  const s = String(v).replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[۰-۹]/g, (c) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).trim();
+  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/); if (m) return validISO(+m[1], +m[2], +m[3]);
+  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/); if (m) return validISO(+m[3], +m[2], +m[1]);
   // Month and year only (06/2027, 2027-06): the last day of that month, as
   // printed expiries mean. It used to be the 28th, two or three days early.
   m = s.match(/^(\d{1,2})[-/.](\d{4})$/); if (m) return monthEnd(+m[2], +m[1]);
@@ -70,7 +76,7 @@ function parseLoc(v) {
   const m = String(v ?? '').toUpperCase().match(/([A-Z])\s*[-\s]\s*(\d+)\s*[-\s]\s*(\d+)/);
   if (!m) return undefined;
   const u = state.layout.units.find((x) => x.id === m[1]); if (!u) return undefined;
-  return { unit: u.id, level: Math.min(Number(m[2]) - 1, u.levels - 1), slot: Math.min(Number(m[3]) - 1, u.slots - 1) };
+  return { unit: u.id, level: Math.max(0, Math.min(Number(m[2]) - 1, u.levels - 1)), slot: Math.max(0, Math.min(Number(m[3]) - 1, u.slots - 1)) };
 }
 
 function mapHeaders(headers) {

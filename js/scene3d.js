@@ -412,6 +412,7 @@ export class PharmacyScene {
     this.trimMat ||= new THREE.MeshStandardMaterial({ color: '#c8ced7', metalness: 0.55, roughness: 0.3 });
     this.ledMat ||= new THREE.MeshStandardMaterial({ color: '#fff8e8', emissive: '#ffe9c2', emissiveIntensity: 1.1, roughness: 0.6 });
     this.trimMat.userData.shared = true; this.ledMat.userData.shared = true;
+    this.slotMat?.dispose();
     this.slotMat = new THREE.MeshBasicMaterial({ color: '#22c55e', transparent: true, opacity: 0.0, depthWrite: false });
     for (const u of this.layout.units) {
       const g = new THREE.Group(); g.position.set(u.x, 0, u.z); g.rotation.y = u.rot; g.userData.unit = u.id;
@@ -591,7 +592,7 @@ export class PharmacyScene {
   }
   selectUnit(id) {
     this.editSel = id; this.dirty = true;
-    if (this.selBox) { this.scene.remove(this.selBox); this.selBox.geometry.dispose(); this.selBox = null; }
+    if (this.selBox) { this.scene.remove(this.selBox); this.selBox.geometry.dispose(); this.selBox.material?.dispose(); this.selBox = null; }
     const g = id && this.unitGroups.get(id);
     if (g) { this.selBox = new THREE.BoxHelper(g, 0x06b6d4); this.selBox.material.depthTest = false; this.selBox.renderOrder = 10; this.scene.add(this.selBox); }
   }
@@ -618,8 +619,10 @@ export class PharmacyScene {
   // route: total metres and the turn-by-turn steps (see routeSteps).
   walkTo(loc, opts = {}) {
     if (this.free) this.stopFreeWalk();
+    const sw = this.slotWorld(loc);
+    if (!sw) return { total: 0, steps: [] };
     const pts = this.pathPoints(loc).map((p) => p.clone().setY(1.55));
-    const target = this.slotWorld(loc).clone().add(new THREE.Vector3(0, 0.12, 0));
+    const target = sw.clone().add(new THREE.Vector3(0, 0.12, 0));
     this.clearFocus(); this.focusSlot(loc, { fly: false, path: true });
     const legs = [];
     for (let i = 0; i < pts.length - 1; i++) legs.push({ a: pts[i], b: pts[i + 1], len: pts[i].distanceTo(pts[i + 1]) });
@@ -705,6 +708,7 @@ export class PharmacyScene {
   // Enter at the door at eye height and move with WASD / arrows or the on-screen
   // joystick; drag to look around. Shelves, the counter and walls block movement.
   startFreeWalk(nearUnit) {
+    if (this.free) this.stopFreeWalk();
     this.stopWalk(); this.tween = null; this.clearFocus();
     const E = this.layout.entrance;
     this.free = { yaw: 0, pitch: -0.08, keys: new Set(), joy: { x: 0, y: 0 }, bob: 0, near: undefined };
@@ -720,9 +724,10 @@ export class PharmacyScene {
     }
     this.controls.enabled = false;
     this.applyLook();
+    const CODE_MAP = { KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyQ: 'q', KeyE: 'e', ShiftLeft: 'shift', ShiftRight: 'shift', ArrowUp: 'arrowup', ArrowDown: 'arrowdown', ArrowLeft: 'arrowleft', ArrowRight: 'arrowright' };
     this.onKey = (e) => {
       if (!this.free || /input|textarea|select/i.test(e.target.tagName || '') || e.ctrlKey || e.metaKey || e.altKey) return;
-      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key.toLowerCase();
+      const k = CODE_MAP[e.code] || e.key.toLowerCase();
       if (!['w', 'a', 's', 'd', 'q', 'e', 'shift', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) return;
       e.preventDefault(); e.stopPropagation();
       if (e.type === 'keydown') this.free.keys.add(k); else this.free.keys.delete(k);
@@ -1073,6 +1078,12 @@ export class PharmacyScene {
         if (u && (Math.abs(u.x - g.position.x) > 0.01 || Math.abs(u.z - g.position.z) > 0.01)) this.cb.onUnitMoved?.(id, g.position.x, g.position.z);
       }
     });
+    const cancelDrag = () => {
+      down = null;
+      this.lookDrag = null;
+      if (this.drag) { this.drag = null; this.controls.enabled = !this.free; }
+    };
+    c.addEventListener('pointercancel', cancelDrag);
     c.addEventListener('pointerleave', () => { this.lastMove = null; this.cb.onHover?.(null); });
     c.addEventListener('pointerup', (e) => {
       if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;

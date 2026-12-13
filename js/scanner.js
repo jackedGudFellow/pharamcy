@@ -169,7 +169,7 @@ function loadZXing() {
   if (window.ZXing) return Promise.resolve(window.ZXing);
   zxingLoading ||= new Promise((res, rej) => {
     const s = document.createElement('script'); s.src = 'vendor/zxing.min.js';
-    s.onload = () => res(window.ZXing); s.onerror = rej; document.head.appendChild(s);
+    s.onload = () => res(window.ZXing); s.onerror = (e) => { zxingLoading = null; s.remove(); rej(e); }; document.head.appendChild(s);
   });
   return zxingLoading;
 }
@@ -295,6 +295,7 @@ export function openCameraScanner(onCode, { continuous = false, title } = {}) {
         if (stopped) return;
         reader = new ZX.BrowserMultiFormatReader();
         await reader.decodeFromVideoDevice(null, video, (res) => { if (res && !stopped) found(res.getText()); });
+        if (stopped) stop();
       }
     } catch (err) {
       msg.textContent = t('cameraError');

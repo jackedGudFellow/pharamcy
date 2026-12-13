@@ -318,11 +318,12 @@ function renderReviewForm(form, draft, photos, modal, confirmBtn) {
     if (!sel) return;
     const tr = sel.closest('tr');
     const note = $('[data-match-note]', tr);
-    if (sel.value === 'skip') { tr.classList.add('skipped'); note.textContent = t('invoiceSkip'); note.className = 'invoice-match skip'; return; }
+    if (sel.value === 'skip') { tr.classList.add('skipped'); note.textContent = t('invoiceSkip'); note.className = 'invoice-match skip'; redrawTotals(); return; }
     tr.classList.remove('skipped');
     if (sel.value === 'create') {
       tr.dataset.drugId = '';
       note.textContent = t('invoiceUnknownDrug'); note.className = 'invoice-match new';
+      redrawTotals();
       return;
     }
     tr.dataset.drugId = sel.value;
@@ -334,6 +335,7 @@ function renderReviewForm(form, draft, photos, modal, confirmBtn) {
       if (!code.value.trim() && drug.barcode) code.value = drug.barcode;
       note.textContent = t('invoiceMatched'); note.className = 'invoice-match ok';
     }
+    redrawTotals();
   });
   confirmBtn.onclick = async () => {
     const fields = {};

@@ -37,7 +37,7 @@ export function openLabels(preselect = []) {
       <div class="field"><label>${t('copies')}</label><input type="number" min="1" max="50" value="1" data-copies></div>
       <div class="field"><label>&nbsp;</label><button class="btn" data-all>${t('selectAll')}</button></div>
     </div>
-    <div class="label-pick">${state.drugs.map((d) => `<label class="toggle"><input type="checkbox" value="${d.id}" ${sel.has(d.id) ? 'checked' : ''}/> ${esc(drugName(d))}</label>`).join('')}</div>
+    <div class="label-pick">${state.drugs.map((d) => `<label class="toggle"><input type="checkbox" value="${esc(d.id)}" ${sel.has(d.id) ? 'checked' : ''}/> ${esc(drugName(d))}</label>`).join('')}</div>
     <div class="label-preview" data-prev></div>`;
   const m = openModal({ title: t('labels'), body, wide: true, footer: `<button class="btn ghost" data-close>${t('cancel')}</button><button class="btn primary" data-print>${t('print')}</button>` });
   const ids = () => [...body.querySelectorAll('.label-pick input:checked')].map((i) => i.value);

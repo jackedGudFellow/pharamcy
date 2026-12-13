@@ -880,6 +880,15 @@ const STR = {
   invoiceCashier: ['Only a pharmacist can add supplier invoices', 'المجهز فقط يمكنه إضافة فواتير المجهزين'],
   invoicePriceFrom: ['Set by invoice', 'حددتها الفاتورة'],
   invoiceUnknownDrug: ['New drug, not in inventory yet', 'دواء جديد، ليس في المخزون بعد'],
+  min8: ['At least 10 characters, letter + number', '10 أحرف على الأقل مع حرف ورقم'],
+  noWebgl3d: ['3D is not supported on this device', 'العرض ثلاثي الأبعاد غير مدعوم على هذا الجهاز'],
+  imageError: ['Could not read that image', 'تعذرت قراءة الصورة'],
+  skipToMain: ['Skip to main content', 'انتقل إلى المحتوى الرئيسي'],
+  navMain: ['Main navigation', 'التنقل الرئيسي'],
+  prevUnit: ['Previous shelf unit', 'الرف السابق'],
+  nextUnit: ['Next shelf unit', 'الرف التالي'],
+  discountPh: ['0 or 10%', '0 أو 10%'],
+  discountLabel: ['Discount (amount or %)', 'الخصم (مبلغ أو نسبة %)'],
 };
 
 const FORMS = {

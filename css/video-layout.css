@@ -41,13 +41,13 @@
 .vl-thumb { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 span.vl-thumb { display: block; width: 100%; height: 100%; }
 .vl-box {
-  position: absolute; border: 2px solid var(--primary); border-radius: 3px;
+  position: absolute; border: 2px solid var(--accent); border-radius: 3px;
   box-shadow: 0 0 0 1px #fff, 0 0 0 2px rgba(0, 0, 0, .25); pointer-events: none;
 }
 .vl-box-n {
   position: absolute; left: 0; top: 0; transform: translate(-45%, -45%);
   display: grid; place-items: center; min-width: 17px; height: 17px; padding: 0 3px;
-  border-radius: 9px; background: var(--primary); color: var(--primary-foreground);
+  border-radius: 9px; background: var(--accent); color: var(--accent-ink);
   font-size: 10.5px; font-weight: 750; line-height: 1;
 }
 .vl-drug { min-width: 0; }
@@ -55,7 +55,7 @@ span.vl-thumb { display: block; width: 100%; height: 100%; }
 .vl-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
 .vl-idx {
   flex: none; display: grid; place-items: center; width: 20px; height: 20px;
-  border-radius: 50%; background: var(--primary); color: var(--primary-foreground);
+  border-radius: 50%; background: var(--accent); color: var(--accent-ink);
   font-size: 11px; font-weight: 750; font-variant-numeric: tabular-nums;
 }
 .vl-drug small { color: var(--muted); font-size: 11.5px; }

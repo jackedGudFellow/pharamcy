@@ -157,9 +157,9 @@ input, select, textarea { border-radius: 12px; }
 
 /* ---------- views: more air ---------- */
 #view-sales { padding: 10px 10px 16px 18px; gap: 16px; }
-#view-inventory, #view-customers, #view-orders, #view-shelves { padding: 10px 10px 18px 18px; }
+#view-inventory, #view-customers, #view-orders, #view-invoices, #view-shelves { padding: 10px 10px 18px 18px; }
 #view-dashboard { padding: 10px 10px 22px 18px; gap: 16px; }
-[dir="rtl"] #view-sales, [dir="rtl"] #view-inventory, [dir="rtl"] #view-customers, [dir="rtl"] #view-orders, [dir="rtl"] #view-shelves, [dir="rtl"] #view-dashboard { padding-inline: 18px 10px; }
+[dir="rtl"] #view-sales, [dir="rtl"] #view-inventory, [dir="rtl"] #view-customers, [dir="rtl"] #view-orders, [dir="rtl"] #view-invoices, [dir="rtl"] #view-shelves, [dir="rtl"] #view-dashboard { padding-inline: 18px 10px; }
 
 /* The shelf list returns to the page now that the rail has no tree. */
 #view-shelves { grid-template-columns: minmax(240px, 300px) 1fr; }
@@ -218,8 +218,8 @@ input, select, textarea { border-radius: 12px; }
   .topbar { padding: 12px 14px 6px; }
   .topbar h1 { font-size: 20px; }
   .eyebrow { font-size: 11.5px; }
-  #view-sales, #view-inventory, #view-customers, #view-orders, #view-shelves, #view-dashboard,
-  [dir="rtl"] #view-sales, [dir="rtl"] #view-inventory, [dir="rtl"] #view-customers, [dir="rtl"] #view-orders, [dir="rtl"] #view-shelves, [dir="rtl"] #view-dashboard { padding: 8px 12px 12px; }
+  #view-sales, #view-inventory, #view-customers, #view-orders, #view-invoices, #view-shelves, #view-dashboard,
+  [dir="rtl"] #view-sales, [dir="rtl"] #view-inventory, [dir="rtl"] #view-customers, [dir="rtl"] #view-orders, [dir="rtl"] #view-invoices, [dir="rtl"] #view-shelves, [dir="rtl"] #view-dashboard { padding: 8px 12px 12px; }
   #view-shelves { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { .view.active > *, .view.active .dash-grid > .card, .view.active .kpis > .kpi { animation: none; } }

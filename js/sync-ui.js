@@ -48,15 +48,15 @@ export function syncSection() {
     <div class="detail-actions"><button class="btn" data-sync-now>${t('syncNowBtn')}</button>
       ${m ? `<button class="btn" data-members>👥 ${t('staffAccounts')}</button>` : ''}
       ${cloudConfig().builtIn ? '' : `<button class="btn" data-sync-link>📱 ${t('linkDevice')}</button>`}
-      <button class="btn ghost" data-sync-pause>${syncOn() ? t('pause') : t('resume')}</button><button class="btn ghost danger" data-signout>${t('signOut')}</button></div></div>`;
+      ${m?.role === 'cashier' ? '' : `<button class="btn ghost" data-sync-pause>${syncOn() ? t('pause') : t('resume')}</button>`}<button class="btn ghost danger" data-signout>${t('signOut')}</button></div></div>`;
 }
 
 export function bindSyncSection(root, reopen) {
   root.querySelector('[data-sync-setup]')?.addEventListener('click', () => openSyncSetup(reopen));
-  root.querySelector('[data-sync-now]')?.addEventListener('click', async () => { await syncNow(); reopen?.(); });
+  root.querySelector('[data-sync-now]')?.addEventListener('click', async () => { await syncNow(); if (root.isConnected) reopen?.(); });
   root.querySelector('[data-sync-link]')?.addEventListener('click', openLinkQr);
   root.querySelector('[data-members]')?.addEventListener('click', () => openStaffManager());
-  root.querySelector('[data-sync-pause]')?.addEventListener('click', () => { setPaused(syncOn()); reopen?.(); });
+  root.querySelector('[data-sync-pause]')?.addEventListener('click', () => { if (myMember()?.role === 'cashier') return; setPaused(syncOn()); if (root.isConnected) reopen?.(); });
   root.querySelector('[data-signout]')?.addEventListener('click', () => { document.querySelectorAll('.modal-wrap [data-close]').forEach((b) => b.click()); signOut(); });
 }
 
@@ -147,6 +147,7 @@ export async function openSyncSetup(after) {
     if (isSecretKey(cfg.key)) { result(`<div class="warn-box high"><span class="warn-ic">⚠</span><div><b>${t('secretKeyNo')}</b>${t('secretKeyHelp')}</div></div>`); return; }
     go.disabled = true; result(`<div class="empty-note">${t('checking')}</div>`);
     const problem = await checkProject(cfg);
+    if (!body.isConnected) return;
     go.disabled = false;
     if (problem) { result(`<div class="warn-box high"><span class="warn-ic">⚠</span><div><b>${t('cantConnect')}</b>${esc(problem)}<br><small>${t('cantConnectHelp')}</small></div></div>`); return; }
     saveCloudConfig(cfg);

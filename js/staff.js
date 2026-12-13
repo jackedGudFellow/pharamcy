@@ -202,7 +202,7 @@ export function showLock(who) {
   const people = staffList().filter((s) => s.pinHash);
   el.innerHTML = `<div class="lock-card">
       <div class="lock-brand"><span class="brand-ic">✚</span><b>${esc(shop)}</b><small>${t('whoIsWorking')}</small></div>
-      <div class="lock-people">${people.map((m) => `<button class="lock-person" data-uid="${m.id}"><span class="avatar ${m.role}">${esc(initials(m.name))}</span><b>${esc(m.name)}</b><small>${roleLabel(m.role)}</small></button>`).join('')}</div>
+      <div class="lock-people">${people.map((m) => `<button class="lock-person" data-uid="${esc(m.id)}"><span class="avatar ${esc(m.role)}">${esc(initials(m.name))}</span><b>${esc(m.name)}</b><small>${roleLabel(m.role)}</small></button>`).join('')}</div>
       <div class="lock-pin" hidden><button class="link-btn" data-back>← ${t('back')}</button><div class="lock-who"></div><div class="pin-box"></div>
         <button class="link-btn lock-forgot" data-forgot>${t('forgotPin')}</button></div>
     </div>`;
@@ -211,7 +211,7 @@ export function showLock(who) {
   let stop = null;
   const pick = (m) => {
     $('.lock-people', el).hidden = true; $('.lock-pin', el).hidden = false;
-    $('.lock-who', el).innerHTML = `<span class="avatar ${m.role}">${esc(initials(m.name))}</span><b>${esc(m.name)}</b><small>${roleLabel(m.role)} · ${t('enterPin')}</small>`;
+    $('.lock-who', el).innerHTML = `<span class="avatar ${esc(m.role)}">${esc(initials(m.name))}</span><b>${esc(m.name)}</b><small>${roleLabel(m.role)} · ${t('enterPin')}</small>`;
     stop?.();
     stop = pinPad($('.pin-box', el), m.pinLen || 4, async (pin) => {
       if (!(await tryPin(m, pin))) return false;
@@ -230,6 +230,7 @@ export function showLock(who) {
 }
 
 // Recovery code shown once when logins were turned on.
+const REC_TRIES = 'pharmacy3d.recoveryTries';
 function openRecovery() {
   const m = openModal({
     title: t('forgotPin'),
@@ -238,9 +239,22 @@ function openRecovery() {
   });
   const inp = $('input', m.body); setTimeout(() => inp.focus(), 60);
   const ok = async () => {
+    const info = (() => { try { return JSON.parse(localStorage.getItem(REC_TRIES) || '{}'); } catch (_) { return {}; } })();
+    if (info.until && Date.now() < info.until) {
+      toast(`${t('pinLocked')} ${Math.ceil((info.until - Date.now()) / 1000)}s`, 'warn');
+      return;
+    }
     const code = inp.value.replace(/[\s-]/g, '').toUpperCase();
     const rec = state.settings.recovery;
-    if (!(await verifyHash(rec, code))) { toast(t('wrongCode'), 'error'); return; }
+    if (!(await verifyHash(rec, code))) {
+      const n = (info.n || 0) + 1;
+      const wait = n >= 5 ? Math.min(300, 15 * 2 ** (n - 5)) * 1000 : 0;
+      try { localStorage.setItem(REC_TRIES, JSON.stringify({ n, until: wait ? Date.now() + wait : 0 })); } catch (_) {}
+      logEvent('recovery-failed', `attempt ${n}`);
+      toast(wait ? `${t('pinLocked')} ${Math.round(wait / 1000)}s` : t('wrongCode'), 'error');
+      return;
+    }
+    try { localStorage.removeItem(REC_TRIES); } catch (_) {}
     const ph = staffList().find((s) => s.role === 'pharmacist' && s.pinHash);
     m.close();
     if (ph) { signIn(ph); $('#lockScreen')?.remove(); toast(t('recoveredSetPin'), 'warn', 6000); openStaffManager(); }
@@ -262,7 +276,7 @@ export function requirePharmacist(reasonKey) {
     const body = document.createElement('div');
     body.className = 'approve';
     body.innerHTML = `<p class="approve-why">🔒 ${esc(t(reasonKey))}</p><p style="margin:0 0 10px;color:var(--muted)">${t('approveHelp')}</p>
-      <div class="lock-people small">${phs.map((m) => `<button class="lock-person" data-uid="${m.id}"><span class="avatar pharmacist">${esc(initials(m.name))}</span><b>${esc(m.name)}</b></button>`).join('')}</div>
+      <div class="lock-people small">${phs.map((m) => `<button class="lock-person" data-uid="${esc(m.id)}"><span class="avatar pharmacist">${esc(initials(m.name))}</span><b>${esc(m.name)}</b></button>`).join('')}</div>
       <div class="pin-box" hidden></div>`;
     const md = openModal({ title: t('needPharmacist'), body, footer: `<button class="btn ghost" data-close>${t('cancel')}</button>`, onClose: () => { stop?.(); if (!done) resolve(null); } });
     const pick = (m) => {
@@ -285,8 +299,8 @@ export async function openStaffManager() {
   const draw = () => {
     const list = staffList();
     return `<p style="margin-top:0;color:var(--muted)">${loginsOn() ? t('staffHelpOn') : t('staffHelpOff')}</p>
-      <div class="list" style="padding:0">${list.map((m) => `<div class="list-row"><span class="avatar ${m.role}">${esc(initials(m.name))}</span><div class="grow"><b>${esc(m.name)}</b><br><small>${roleLabel(m.role)}${currentUser()?.id === m.id ? ' · ' + t('you') : ''}</small></div>
-        <button class="btn sm ghost" data-pin="${m.id}">${t('changePin')}</button>${list.length > 1 ? `<button class="btn sm ghost danger" data-rm="${m.id}">${t('delete')}</button>` : ''}</div>`).join('') || ''}</div>
+      <div class="list" style="padding:0">${list.map((m) => `<div class="list-row"><span class="avatar ${esc(m.role)}">${esc(initials(m.name))}</span><div class="grow"><b>${esc(m.name)}</b><br><small>${roleLabel(m.role)}${currentUser()?.id === m.id ? ' · ' + t('you') : ''}</small></div>
+        <button class="btn sm ghost" data-pin="${esc(m.id)}">${t('changePin')}</button>${list.length > 1 ? `<button class="btn sm ghost danger" data-rm="${esc(m.id)}">${t('delete')}</button>` : ''}</div>`).join('') || ''}</div>
       <div class="detail-actions"><button class="btn primary" data-add>${loginsOn() ? t('addStaff') : t('turnOnLogins')}</button></div>
       ${loginsOn() ? `<div class="set-section" style="margin-top:14px"><h4>${t('autoLock')}</h4><div class="seg" data-lock>${[0, 5, 10, 30].map((n) => `<button data-min="${n}" class="${Number(state.settings.lockMinutes || 0) === n ? 'on' : ''}">${n ? `${n} ${t('min')}` : t('never')}</button>`).join('')}</div>
         <p class="note">${t('loginsNote')}</p></div>` : ''}`;
@@ -348,6 +362,6 @@ export function renderUserChip(el) {
   const u = currentUser();
   el.hidden = !loginsOn();
   if (!u) { el.innerHTML = ''; return; }
-  el.innerHTML = `<span class="avatar ${u.role}">${esc(initials(u.name))}</span><span class="uc-text"><b>${esc(u.name)}</b><small>${roleLabel(u.role, u.owner)}</small></span><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
+  el.innerHTML = `<span class="avatar ${esc(u.role)}">${esc(initials(u.name))}</span><span class="uc-text"><b>${esc(u.name)}</b><small>${roleLabel(u.role, u.owner)}</small></span><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`;
   el.title = t('lockNow');
 }

@@ -1,6 +1,6 @@
 // Offline support: cache the whole app so it opens and works without internet.
 // Data lives in the browser (IndexedDB), so sales keep working offline.
-const VERSION = 'p3d-licence-1';
+const VERSION = 'p3d-licence-2';
 const FILES = [
   './',
   './css/styles.css',
@@ -156,7 +156,11 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
-  if (e.request.mode === 'navigate') { e.respondWith(networkFirst(e.request, './', { page: true })); return; }
+  if (e.request.mode === 'navigate') {
+    const navKey = url.pathname.endsWith('/make-trial.html') ? './make-trial.html' : './';
+    e.respondWith(networkFirst(e.request, navKey, { page: true }));
+    return;
+  }
   if (/\/(js|css)\/[^/]+$/.test(url.pathname) || url.pathname.endsWith('.webmanifest')) { e.respondWith(networkFirst(e.request)); return; }
-  e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => { const copy = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); return r; })).catch(() => offlineResponse(e.request)));
+  e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => { if (r.ok) { const copy = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); } return r; })).catch(() => offlineResponse(e.request)));
 });

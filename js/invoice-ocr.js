@@ -84,7 +84,12 @@ async function getWorker(lang) {
     });
     // A table is one block of text. PSM 6 keeps each line together better than
     // the fully automatic layout analysis, which split header words.
-    await worker.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
+    try {
+      await worker.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
+    } catch (e) {
+      await worker.terminate().catch(() => {});
+      throw e;
+    }
     return worker;
   })().catch((e) => { workers.delete(lang); throw e; });
   workers.set(lang, promise);
@@ -130,6 +135,7 @@ async function localProvider(file, { onProgress, signal, lang, psm = '6' } = {})
   const latin = await recognizeWith(eng, dataUrl, psm, 0, 0.35);
   if (signal?.aborted) throw new DOMException('cancelled', 'AbortError');
   const both = await getWorker('ara+eng');
+  if (signal?.aborted) throw new DOMException('cancelled', 'AbortError');
   const arabic = await recognizeWith(both, dataUrl, psm, 0.35, 0.35);
   const base = resultShape(latin, 'eng');
   const out = { ...base, lang: 'ara+eng', alt: resultShape(arabic, 'ara+eng') };
@@ -139,6 +145,7 @@ async function localProvider(file, { onProgress, signal, lang, psm = '6' } = {})
   if (arabicLetters(out.alt.text) >= 20) {
     if (signal?.aborted) throw new DOMException('cancelled', 'AbortError');
     const ara = await getWorker('ara');
+    if (signal?.aborted) throw new DOMException('cancelled', 'AbortError');
     out.names = resultShape(await recognizeWith(ara, dataUrl, psm, 0.7, 0.3), 'ara');
   }
   return out;

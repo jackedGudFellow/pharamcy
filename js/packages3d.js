@@ -272,13 +272,16 @@ export class DrugViewer {
     const rim = new THREE.DirectionalLight('#c7d2fe', 1.0); rim.position.set(-0.8, 0.4, -0.6); this.scene.add(rim);
     const floor = new THREE.Mesh(new THREE.CircleGeometry(0.3, 48), new THREE.ShadowMaterial({ opacity: 0.18 }));
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; this.scene.add(floor);
+    this.floor = floor;
     this.pivot = new THREE.Group(); this.scene.add(this.pivot);
     this.dragging = false; this.rotY = 0.5; this.vel = 0.006;
     const c = this.renderer.domElement;
     let lastX = 0;
     c.addEventListener('pointerdown', (e) => { this.dragging = true; lastX = e.clientX; c.setPointerCapture(e.pointerId); });
     c.addEventListener('pointermove', (e) => { if (!this.dragging) return; const dx = e.clientX - lastX; lastX = e.clientX; this.rotY += dx * 0.01; this.vel = dx * 0.002; });
-    c.addEventListener('pointerup', () => { this.dragging = false; });
+    const endDrag = () => { this.dragging = false; };
+    c.addEventListener('pointerup', endDrag);
+    c.addEventListener('pointercancel', endDrag);
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(container);
     this.resize();
     this.loop = this.loop.bind(this); this.raf = requestAnimationFrame(this.loop);
@@ -308,6 +311,8 @@ export class DrugViewer {
   }
   dispose() {
     cancelAnimationFrame(this.raf); this.ro.disconnect();
+    for (const old of [...this.pivot.children]) { old.traverse((o) => o.geometry?.dispose()); this.pivot.remove(old); }
+    this.floor?.geometry?.dispose(); this.floor?.material?.dispose();
     this.renderer.dispose(); this.renderer.forceContextLoss?.(); this.renderer.domElement.remove();
   }
 }

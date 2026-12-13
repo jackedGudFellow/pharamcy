@@ -3,6 +3,7 @@ import { state, getCustomer, balanceOf, saveCustomer, recordPayment, removeCusto
 import { t, money, isAr, norm } from './i18n.js';
 import { $, esc, openModal, toast, confirmBox } from './ui.js';
 import { isCashier, requirePharmacist } from './staff.js';
+import { accountsOn } from './cloud.js';
 
 let selected = null, query = '';
 const fmt = (iso) => new Date(iso).toLocaleString(isAr() ? 'ar-IQ' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -17,7 +18,7 @@ export function renderCustomers(actions) {
     .map((c) => ({ c, bal: balanceOf(c.id) })).sort((a, b) => b.bal - a.bal || a.c.name.localeCompare(b.c.name));
   $('#custTotal').innerHTML = `${t('totalOwed')}: <b>${money(totalOwed())}</b>`;
   $('#custList').innerHTML = list.map(({ c, bal }) => `
-    <button class="cust-item ${selected === c.id ? 'on' : ''}" data-cust="${c.id}"><span class="avatar">${esc(initials(c.name))}</span>
+    <button class="cust-item ${selected === c.id ? 'on' : ''}" data-cust="${esc(c.id)}"><span class="avatar">${esc(initials(c.name))}</span>
       <span class="grow"><b>${esc(c.name)}</b><small>${('<bdi dir="ltr">' + esc(c.phone || '') + '</bdi>')}</small></span>${bal > 0 ? `<span class="pill out">${money(bal)}</span>` : bal < 0 ? `<span class="pill ok" title="${esc(t('inCredit'))}">+${money(-bal)}</span>` : ''}</button>`).join('')
     || `<div class="empty-note">${t('noCustomers')}</div>`;
   if (!selected && list[0]) selected = list[0].c.id;
@@ -38,7 +39,7 @@ function renderDetail(actions) {
   const sales = state.sales.filter((s) => s.customerId === c.id);
   const ledger = state.ledger.filter((l) => l.customerId === c.id);
   const events = [
-    ...sales.map((s) => ({ at: s.at, html: `<span class="pill ${s.type === 'refund' ? 'out' : 'loc'}">${s.type === 'refund' ? t('refund') : '#' + esc(s.id)}</span><div class="grow">${s.items.map((i) => `${Math.abs(i.qty)}× ${esc(i.name)}`).join(' · ')}${s.credit ? ` <small class="rx-tag">${t('onAccount')} ${money(s.credit)}</small>` : ''}</div><b>${money(s.total)}</b>${s.type !== 'refund' && !isCashier() ? `<button class="btn sm ghost" data-return="${s.id}">${t('returnItems')}</button>` : ''}` })),
+    ...sales.map((s) => ({ at: s.at, html: `<span class="pill ${s.type === 'refund' ? 'out' : 'loc'}">${s.type === 'refund' ? t('refund') : '#' + esc(s.id)}</span><div class="grow">${s.items.map((i) => `${Math.abs(i.qty)}× ${esc(i.name)}`).join(' · ')}${s.credit ? ` <small class="rx-tag">${t('onAccount')} ${money(s.credit)}</small>` : ''}</div><b>${money(s.total)}</b>${s.type !== 'refund' && !isCashier() ? `<button class="btn sm ghost" data-return="${esc(s.id)}">${t('returnItems')}</button>` : ''}` })),
     ...ledger.filter((l) => l.type === 'payment').map((l) => ({ at: l.at, html: `<span class="pill ok">${t('payment')}</span><div class="grow"></div><b style="color:var(--ok)">−${money(-l.amount)}</b>` })),
     ...ledger.filter((l) => l.type === 'payout').map((l) => ({ at: l.at, html: `<span class="pill loc">${t('payOutCredit')}</span><div class="grow"></div><b>${money(l.amount)}</b>` })),
   ].sort((a, b) => new Date(b.at) - new Date(a.at));
@@ -83,6 +84,7 @@ export function openCustomerForm(c, onSaved) {
     m.close(); onSaved?.(saved);
   };
   m.el.querySelector('[data-del]')?.addEventListener('click', async () => {
+    if (accountsOn() && isCashier()) { toast(t('pharmacistOnly'), 'warn', 5000); return; }
     const bal = Math.round(balanceOf(c.id));
     if (bal !== 0) { toast(`${t(bal > 0 ? 'customerStillOwes' : 'customerHasCredit')} ${money(Math.abs(bal))}`, 'error', 7000); return; }
     if (!(await requirePharmacist('reasonDeleteCustomer'))) return;

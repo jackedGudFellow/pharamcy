@@ -1,7 +1,7 @@
 // App shell: navigation, sales screen, virtual pharmacy, scan-the-pharmacy mode.
-import { state, subscribe, getDrug, byBarcode, checkout, stockShortages, status, alternatives, interactionsFor, locLabel, unitById, slotOccupants, setLocation, updateDrug, setSetting, exportJSON, importJSON, resetDemo, salesBetween, daysToExpiry, expiredBatches, isDemoData, startEmpty } from './store.js';
+import { state, subscribe, getDrug, byBarcode, checkout, stockShortages, status, alternatives, interactionsFor, locLabel, unitById, slotOccupants, setLocation, updateDrug, setSetting, exportJSON, importJSON, redactSnapshot, resetDemo, salesBetween, daysToExpiry, expiredBatches, isDemoData, startEmpty } from './store.js';
 import { t, money, drugName, searchDrugs, unitName, isAr } from './i18n.js';
-import { $, $$, esc, toast, openModal, closeTopModal, hasModal, canFocusBehind, confirmBox, transition, download, beep } from './ui.js';
+import { $, $$, esc, toast, openModal, closeTopModal, hasModal, canFocusBehind, confirmBox, transition, download, beep, linkLabels } from './ui.js';
 import { load3D } from './lazy3d.js';
 import { tab, takeOverTab, dayStart, localDay, damagedData, damagedText, acceptDamaged, savedOk, retrySave } from './store.js';
 import { folderSupported, folderStatus, chooseFolder, saveToFolder, noteOffsite, lastOffsite } from './backup.js';
@@ -47,10 +47,12 @@ const cashierBlocked = (key = 'pharmacistOnly') => {
   return true;
 };
 
+const latinDigits = (v) => String(v ?? '').replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[۰-۹]/g, (c) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c));
 // "3*", "3x" or "3×" before a barcode or name adds that many.
 function parseQty(v) {
-  const m = String(v).match(/^\s*(\d{1,3})\s*[*x×Xх]\s*(.*)$/);
-  return m && Number(m[1]) > 0 ? { n: Math.min(Number(m[1]), 999), q: m[2].trim() } : { n: 1, q: String(v).trim() };
+  const s = latinDigits(v);
+  const m = s.match(/^\s*(\d{1,3})\s*[*x×Xх]\s*(.*)$/);
+  return m && Number(m[1]) > 0 ? { n: Math.min(Number(m[1]), 999), q: m[2].trim() } : { n: 1, q: s.trim() };
 }
 const scan = { active: false, loc: null, count: false, autoNext: true, counts: {}, log: [] };
 let scene;
@@ -73,6 +75,15 @@ function translateStatic() {
   $$('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
   $('#posSearch').placeholder = t('searchPlaceholder');
   $('#phSearch').placeholder = t('findPlaceholder');
+  $('#discount').placeholder = t('discountPh');
+  $('#discount').setAttribute('aria-label', t('discountLabel'));
+  $('#themeBtn').title = t('settings');
+  $('#helpBtn').title = t('shortcuts');
+  $('#posCamera').title = t('camera');
+  $('#phClose').title = `${t('close')} (Esc)`;
+  $('.nav')?.setAttribute('aria-label', t('navMain'));
+  $('#custSearch')?.setAttribute('aria-label', t('chooseCustomer'));
+  $('#invSearch')?.setAttribute('aria-label', t('searchPlaceholder'));
   const nc = $('#netChip span'); if (nc && !syncConfig()) nc.textContent = navigator.onLine ? t('savedLocal') : t('offline');
   $('#viewTitle').textContent = t(ui.phOpen ? 'navPharmacy' : { sales: 'navSales', customers: 'navCustomers', orders: 'navOrders', invoices: 'navInvoices', inventory: 'navInventory', shelves: 'navShelves', dashboard: 'navDashboard' }[ui.view]);
   $('#walkHelp').textContent = t(matchMedia('(pointer: coarse)').matches ? 'walkHintTouch' : 'walkHint');
@@ -88,11 +99,18 @@ function translateStatic() {
 function syncA11y() {
   // Icon-only buttons: expose the tooltip text as the accessible name.
   $$('button[title]').forEach((el) => {
-    if (!el.textContent.trim() && !el.getAttribute('aria-label')) el.setAttribute('aria-label', el.title);
+    if (!el.textContent.trim() && (!el.getAttribute('aria-label') || el.dataset.a11yAuto === '1')) {
+      el.setAttribute('aria-label', el.title);
+      el.dataset.a11yAuto = '1';
+    }
   });
-  // Inputs that only have a placeholder use it as their accessible name.
+  // Inputs that have no explicit <label> and only a placeholder use it as their accessible name.
   $$('input[placeholder]').forEach((el) => {
-    if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', el.placeholder);
+    const hasLabel = el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+    if (!hasLabel && (!el.getAttribute('aria-label') || el.dataset.a11yAuto === '1')) {
+      el.setAttribute('aria-label', el.placeholder);
+      el.dataset.a11yAuto = '1';
+    }
   });
   // Tell assistive tech which screen is current.
   $$('.nav-btn[data-view]').forEach((b) => {
@@ -215,7 +233,7 @@ function ensureScene() {
   }).catch((err) => {
     console.error(err);
     sceneLoading = null;
-    toast('3D is not supported on this device', 'error', 5000);
+    toast(t('noWebgl3d'), 'error', 5000);
     return null;
   }).finally(() => { $('#fullSlot').removeAttribute('data-loading'); }));
 }
@@ -373,7 +391,9 @@ function renderAll() { renderView(); renderAlerts(); }
 function syncRoleControls() {
   const cashier = isCashier();
   // `hidden` alone loses to a class that sets `display`; set both.
-  for (const sel of ['#addDrugBtn', '#pricesBtn']) { const b = $(sel); if (b) { b.hidden = cashier; b.style.display = cashier ? 'none' : ''; } }
+  for (const sel of ['#addDrugBtn', '#pricesBtn', '#scanPharmacyBtn', '#editLayoutBtn']) { const b = $(sel); if (b) { b.hidden = cashier; b.style.display = cashier ? 'none' : ''; } }
+  const imp = $('#importSheet')?.closest('label');
+  if (imp) { imp.hidden = cashier; imp.style.display = cashier ? 'none' : ''; }
 }
 
 // The bell counts only what needs doing today: expired stock still on the shelves
@@ -760,12 +780,13 @@ function openSettings() {
         <div class="m"><b style="background:${th.dark ? '#172033' : '#fff'}"></b><i style="background:${th.dark ? '#172033' : '#fff'};border-inline-start:3px solid ${th.sw[1]}"></i><i style="background:${th.sw[2]}"></i></div></div>
       <div class="theme-name">${esc(themeName(th.id))}${th.id === cur ? ' ✓' : ''}</div>
       <div class="theme-dots">${th.sw.map((c) => `<span style="background:${c}"></span>`).join('')}</div></button>`;
+  const cashier = isCashier();
   const body = `
     <div class="set-section"><h4>${t('themeLabel')}</h4><div class="theme-grid">${[AUTO, ...THEMES].map(tile).join('')}</div></div>
     <div class="set-section"><h4>${t('quality3d')}</h4><p class="note" style="margin:0 0 8px">${t('quality3dHint')}${scene ? ` ${t('qualityNow')}: <b>${t('q_' + scene.quality)}</b>.` : ''}</p>
       <div class="seg">${['auto', 'low', 'normal', 'high'].map((q) => `<button data-q3d="${q}" class="${(state.settings.quality3d || 'auto') === q ? 'on' : ''}">${t('q_' + q)}</button>`).join('')}</div></div>
     <div class="set-section"><h4>${t('language')}</h4><div class="seg"><button data-lang="en" class="${isAr() ? '' : 'on'}">English</button><button data-lang="ar" class="${isAr() ? 'on' : ''}">العربية</button></div></div>
-    <div class="set-section"><h4>${t('expiryWarn')}</h4><input type="number" min="7" max="365" step="1" data-expiry value="${state.settings.expiryDays || 60}" style="width:120px" /></div>
+    ${cashier ? '' : `<div class="set-section"><h4>${t('expiryWarn')}</h4><input type="number" min="7" max="365" step="1" data-expiry value="${state.settings.expiryDays || 60}" style="width:120px" /></div>
     <div class="set-section"><h4>${t('scannerSettings')}</h4>
       <div class="fields">
         <div class="field"><label>${t('scanGap')}</label><input type="number" min="40" max="800" step="10" data-scan-gap value="${sc.gap}" /></div>
@@ -787,17 +808,17 @@ function openSettings() {
         <div class="field"><label>${t('shopPhone')}</label><input data-shop="shopPhone" inputmode="tel" value="${esc(state.settings.shopPhone || '')}" /></div>
         <div class="field full"><label>${t('receiptNote')}</label><input data-shop="receiptNote" value="${esc(state.settings.receiptNote || '')}" placeholder="${t('receiptNotePh')}" /></div>
       </div>
-      <div class="logo-row"><div class="logo-prev" data-logo-prev>${state.settings.shopLogo ? `<img src="${state.settings.shopLogo}" alt="">` : '🏥'}</div>
+      <div class="logo-row"><div class="logo-prev" data-logo-prev>${state.settings.shopLogo ? `<img src="${esc(state.settings.shopLogo)}" alt="">` : '🏥'}</div>
         <label class="btn sm">${t('chooseLogo')}<input type="file" accept="image/*" data-logo hidden /></label>
         <button class="btn sm ghost" data-logo-clear ${state.settings.shopLogo ? '' : 'hidden'}>${t('removeLogo')}</button>
         <label class="toggle"><input type="checkbox" data-receipt-both ${state.settings.receiptBoth !== false ? 'checked' : ''}/> ${t('receiptBoth')}</label>
         <button class="btn sm ghost" data-receipt-preview>${t('previewReceipt')}</button></div></div>
     <div class="set-section"><label class="toggle"><input type="checkbox" data-cashier ${state.settings.cashier ? 'checked' : ''}/> ${t('cashierMode')}</label>
-      <label class="toggle"><input type="checkbox" data-hide-fin ${state.settings.hideTillFin ? 'checked' : ''}/> ${t('hideTillFin')}</label></div>
+      <label class="toggle"><input type="checkbox" data-hide-fin ${state.settings.hideTillFin ? 'checked' : ''}/> ${t('hideTillFin')}</label></div>`}
     ${syncSection()}
-    <div class="set-section"><h4>${t('backupFolder')}</h4><p class="note" style="margin:0 0 8px">${t('backupFolderHint')}</p><div data-folder class="folder-row"></div></div>
+    ${cashier ? '' : `<div class="set-section"><h4>${t('backupFolder')}</h4><p class="note" style="margin:0 0 8px">${t('backupFolderHint')}</p><div data-folder class="folder-row"></div></div>
     <div class="set-section"><h4>${t('backups')}</h4><p class="note" style="margin:0 0 8px">${t('backupHint')}</p><div data-backups class="list" style="padding:0"></div>
-      <div class="detail-actions"><button class="btn" data-backup-now>${t('backupNow')}</button><button class="btn ghost" data-backup-dl>${t('export')} (.json)</button></div></div>`;
+      <div class="detail-actions"><button class="btn" data-backup-now>${t('backupNow')}</button><button class="btn ghost" data-backup-dl>${t('export')} (.json)</button></div></div>`}`;
   const m = openModal({ title: t('settings'), body, wide: true });
   m.body.addEventListener('click', (e) => {
     const tb = e.target.closest('[data-theme-id]');
@@ -822,6 +843,8 @@ function openSettings() {
       m.close(); openSettings();
     }
   });
+  bindSyncSection(m.body, () => { m.close(); openSettings(); });
+  if (cashier) return;
   m.body.querySelectorAll('[data-shop]').forEach((inp) => inp.addEventListener('change', () => setSetting(inp.dataset.shop, inp.value.trim())));
   const saveScan = (patch) => setSetting('scanner', { ...scanSettings(), ...patch });
   const scanNumber = (sel, key, min, max) => {
@@ -842,7 +865,7 @@ function openSettings() {
     const f = e.target.files[0]; if (!f) return;
     try {
       const url = await readLogo(f); setSetting('shopLogo', url);
-      m.body.querySelector('[data-logo-prev]').innerHTML = `<img src="${url}" alt="">`; m.body.querySelector('[data-logo-clear]').hidden = false;
+      m.body.querySelector('[data-logo-prev]').innerHTML = `<img src="${esc(url)}" alt="">`; m.body.querySelector('[data-logo-clear]').hidden = false;
     } catch (_) { toast(t('logoFailed'), 'error'); }
   });
   m.body.querySelector('[data-logo-clear]').addEventListener('click', (e) => { setSetting('shopLogo', ''); m.body.querySelector('[data-logo-prev]').textContent = '🏥'; e.target.hidden = true; });
@@ -853,7 +876,6 @@ function openSettings() {
   });
   m.body.querySelector('[data-staff]')?.addEventListener('change', (e) => setSetting('staff', e.target.value.trim()));
   m.body.querySelector('[data-staff-mgr]')?.addEventListener('click', () => { m.close(); openStaffManager(); });
-  bindSyncSection(m.body, () => { m.close(); openSettings(); });
   m.body.querySelector('[data-cashier]').addEventListener('change', (e) => { setSetting('cashier', e.target.checked); applySettings(); });
   m.body.querySelector('[data-hide-fin]').addEventListener('change', (e) => { setSetting('hideTillFin', e.target.checked); applySettings(); });
   // Backup folder (USB drive / cloud folder): where it is, when it was last written.
@@ -886,7 +908,7 @@ function openSettings() {
   m.body.addEventListener('click', async (e) => {
     if (e.target.closest('[data-backup-now]')) { await backupNow(); toast(t('backedUp'), 'ok'); drawBackups(); }
     if (e.target.closest('[data-backup-dl]')) { download(`pharmacy-backup-${localDay()}.json`, exportJSON()); noteOffsite('download'); drawFolder(); }
-    const dl = e.target.closest('[data-dl-day]'); if (dl) { const data = await getBackup(dl.dataset.dlDay); download(`pharmacy-backup-${dl.dataset.dlDay}.json`, JSON.stringify(data)); }
+    const dl = e.target.closest('[data-dl-day]'); if (dl && !cashierBlocked()) { const data = await getBackup(dl.dataset.dlDay); if (data) download(`pharmacy-backup-${dl.dataset.dlDay}.json`, JSON.stringify(redactSnapshot(data), null, 2)); }
     const rs = e.target.closest('[data-restore-day]');
     if (rs && !blockedBySync() && await requirePharmacist('reasonRestore') && await confirmBox(t('confirmRestore'), t('restoreThis'))) { await restoreBackup(rs.dataset.restoreDay); clearSale(); applySettings(); translateStatic(); toast(t('restored'), 'ok'); }
   });
@@ -921,13 +943,13 @@ function bindSearch(input, box, onPick, selKey, chip) {
   // global reader listener leaves its keys alone.
   input.dataset.scanField = '';
   let list = [];
-  const parse = () => (chip ? parseQty(input.value) : { n: 1, q: input.value.trim() });
+  const parse = () => (chip ? parseQty(input.value) : { n: 1, q: latinDigits(input.value).trim() });
   const update = () => {
     const { n, q } = parse();
-    if (chip) { chip.hidden = n === 1 && !/^\s*1\s*[*x×]/.test(input.value); chip.textContent = '×' + n; }
+    if (chip) { chip.hidden = n === 1 && !/^\s*1\s*[*x×]/.test(latinDigits(input.value)); chip.textContent = '×' + n; }
     list = searchDrugs(state.drugs, q); ui[selKey] = 0; renderResults(box, list, 0, q);
   };
-  const done = () => { input.value = ''; box.classList.remove('open'); if (chip) chip.hidden = true; };
+  const done = () => { input.value = ''; list = []; ui[selKey] = 0; box.classList.remove('open'); if (chip) chip.hidden = true; };
   input.addEventListener('input', update);
   input.addEventListener('focus', () => { if (input.value.trim()) update(); });
   input.addEventListener('blur', () => setTimeout(() => box.classList.remove('open'), 150));
@@ -936,7 +958,8 @@ function bindSearch(input, box, onPick, selKey, chip) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault(); if (!list.length) return;
       ui[selKey] = (ui[selKey] + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
-      renderResults(box, list, ui[selKey], input.value.trim());
+      renderResults(box, list, ui[selKey], parse().q);
+      box.querySelector('.result.sel')?.scrollIntoView({ block: 'nearest' });
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const { n, q: raw } = parse(); if (!raw) return;
@@ -945,14 +968,16 @@ function bindSearch(input, box, onPick, selKey, chip) {
       // Only use the stripped form when it really looks like the scan: a drug
       // name that happens to start with the prefix must still search by name.
       const cleaned = cleanCode(raw, scanSettings());
-      const q = cleaned !== raw && (byBarcode(cleaned) || parseGS1(cleaned) || /^\d{6,}$/.test(cleaned)) ? cleaned : raw;
+      const q = cleaned !== raw && (byBarcode(cleaned) || parseGS1(cleaned) || saleIdFromScan(cleaned) || /^\d{6,}$/.test(cleaned)) ? cleaned : raw;
       if (saleIdFromScan(q)) { done(); openReturnById(saleIdFromScan(q)); return; }
       const exact = byBarcode(q);
       if (exact) { done(); onPick(exact.id, n, q); return; }
       if (parseGS1(q)) { done(); unknownBarcode(q); return; }
       if (list[ui[selKey]]) { const id = list[ui[selKey]].id; done(); onPick(id, n); return; }
       if (/^\d{6,}$/.test(q)) { done(); unknownBarcode(q); }
-    } else if (e.key === 'Escape') done();
+    } else if (e.key === 'Escape') {
+      if (input.value || box.classList.contains('open')) { e.stopPropagation(); done(); }
+    }
   });
   box.addEventListener('mousedown', (e) => {
     e.preventDefault();
@@ -1040,11 +1065,21 @@ async function parkCurrent() {
 function resumeParked(id) {
   // Whatever is in the cart now gets parked in its place, so nothing is lost.
   const current = ui.cart.length ? { cart: ui.cart, customerId: ui.customerId, payLater: ui.payLater, discount: discountField() || 0 } : null;
+  const origCount = ((state.parked || []).find((x) => x.id === id)?.cart || []).length;
   const p = takeParked(id); if (!p) return;
   if (current) parkSale(current.cart, { customerId: current.customerId || undefined, payLater: current.payLater || undefined, discount: current.discount || undefined });
-  ui.cart = p.cart.map((c) => ({ ...c, qty: Math.min(c.qty, sellable(getDrug(c.id))) })).filter((c) => c.qty > 0);
-  if (ui.cart.length < p.cart.length) toast(t('someSoldOut'), 'warn');
-  ui.history = []; ui.customerId = p.customerId || null; ui.payLater = !!p.payLater;
+  let trimmed = p.cart.length < origCount;
+  ui.cart = p.cart.map((c) => {
+    const dr = getDrug(c.id);
+    if (!dr || !(dr.price > 0)) { trimmed = true; return null; }
+    const q = Math.min(c.qty, sellable(dr));
+    if (q < c.qty) trimmed = true;
+    return q > 0 ? { ...c, qty: q } : null;
+  }).filter(Boolean);
+  if (trimmed) toast(t('someSoldOut'), 'warn');
+  ui.history = []; ui.card = false;
+  ui.customerId = p.customerId && getCustomer(p.customerId) ? p.customerId : null;
+  ui.payLater = !!(ui.customerId && p.payLater);
   $('#discount').value = p.discount || 0; $('#paidInput').value = '';
   toast(t('resumed'), 'ok');
   renderCart(); renderParkedBar($('#parkedBar'));
@@ -1085,8 +1120,9 @@ function renderPayBar(total) {
 function undoLast() {
   const last = ui.history.pop(); if (!last) return;
   const line = ui.cart.find((c) => c.id === last.id); if (!line) return undoLast();
-  line.qty -= last.n; if (line.qty <= 0) ui.cart = ui.cart.filter((c) => c !== line);
-  toast(`${t('undone')}: ${last.n}× ${drugName(getDrug(last.id))}`, 'info');
+  const removed = Math.min(line.qty, last.n);
+  line.qty -= removed; if (line.qty <= 0) ui.cart = ui.cart.filter((c) => c !== line);
+  toast(`${t('undone')}: ${removed}× ${drugName(getDrug(last.id))}`, 'info');
   renderCart();
 }
 
@@ -1136,7 +1172,7 @@ function renderCart(flashId) {
         <span class="bar" style="background:${d.color}"></span>
         <div><div class="ci-name">${esc(drugName(d))} ${d.rx ? '<span class="pill rx">Rx</span>' : ''} ${exp <= 60 ? `<span class="pill expiring">${exp} ${t('days')}</span>` : ''}</div>
           <div class="ci-meta">${money(d.price)} ${t('each')}<span class="fin till"> · ${t('cost')} ${money(d.cost)} · <b>+${money((d.price - d.cost) * c.qty)}</b></span></div>
-          <div class="ci-meta">📍 ${esc(locLabel(d.loc))} · ${d.qty - c.qty} ${t('units')} ↓</div></div>
+          <div class="ci-meta">📍 ${esc(locLabel(d.loc))} · ${Math.max(0, sellable(d) - c.qty)} ${t('units')} ↓</div></div>
         <div class="ci-right"><div class="ci-total">${money(d.price * c.qty)}</div>
           <div class="stepper"><button data-dec>−</button><span>${c.qty}</span><button data-inc>+</button></div></div>
       </div>`;
@@ -1184,7 +1220,7 @@ function renderCart(flashId) {
   $('#quickCash').innerHTML = ui.cart.length ? (ui.card ? '' : cash.map((v, i) => `<button class="chip-btn" data-cash="${v}">${i === 0 ? t('exact') : money(v)}</button>`).join(''))
     + `<button class="chip-btn card-chip ${ui.card ? 'on' : ''}" data-card aria-pressed="${!!ui.card}">💳 ${t('payCard')}</button>` : '';
   $('#paidInput').disabled = !!ui.card;
-  const paid = ui.card ? 0 : Number($('#paidInput').value) || 0;
+  const paid = ui.card ? 0 : Math.max(0, Number($('#paidInput').value) || 0);
   $('#changeRow').hidden = !paid || !ui.cart.length || ui.payLater;
   if (paid) {
     const diff = paid - (sub - disc);
@@ -1198,9 +1234,9 @@ function renderCart(flashId) {
 
 function renderCustomerRow(total) {
   const c = ui.customerId && getCustomer(ui.customerId);
-  if (!c) { ui.payLater = false; }
+  if (!c) { ui.customerId = null; ui.payLater = false; }
   const bal = c ? balanceOf(c.id) : 0;
-  const paid = Number($('#paidInput').value) || 0;
+  const paid = ui.card ? 0 : Math.max(0, Number($('#paidInput').value) || 0);
   const credit = ui.payLater ? Math.max(0, total - paid) : 0;
   $('#custRow').innerHTML = c
     ? `<div class="cust-chip"><span class="avatar">${esc(c.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join(''))}</span><div class="grow"><b>${esc(c.name)}</b>${c.allergies ? `<span class="allergy-tag sm">⚠ ${esc(c.allergies)}</span>` : ''}<small>${bal > 0 ? `${t('balance')} ${money(bal)}` : bal < 0 ? `<span style="color:var(--ok)">${t('inCredit')} ${money(-bal)}</span>` : ('<bdi dir="ltr">' + esc(c.phone || '') + '</bdi>')}</small></div><button class="icon-btn" data-cust-clear title="${t('noCustomer')}">✕</button></div>
@@ -1216,10 +1252,10 @@ const cartSubtotal = () => ui.cart.reduce((s, c) => s + getDrug(c.id).price * c.
 // What the person typed in the discount box ("2000" or "10%"), kept as typed.
 const discountField = () => { const v = $('#discount').value.trim(); return v && v !== '0' ? v : ''; };
 function parseDiscount(text, sub) {
-  const s = String(text ?? '').trim().replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[٫،,\s]/g, (c) => (c === '٫' ? '.' : '')).replace('٪', '%');
+  const s = latinDigits(text).trim().replace(/[٫،,\s]/g, (c) => (c === '٫' ? '.' : '')).replace('٪', '%');
   const pct = /^(\d+(?:\.\d+)?)\s*%$/.exec(s);
   const raw = pct ? Math.round((sub * Math.min(100, Number(pct[1]))) / 100) : Math.round(Number(s) || 0);
-  return { amount: Math.max(0, Math.min(raw, sub)), over: !pct && raw > sub && sub > 0, pct: pct ? Number(pct[1]) : null };
+  return { amount: Math.max(0, Math.min(raw, sub)), over: (pct ? Number(pct[1]) > 100 : raw > sub) && sub > 0, pct: pct ? Number(pct[1]) : null };
 }
 function discountNow(sub = cartSubtotal()) {
   const d = parseDiscount($('#discount').value, sub);
@@ -1292,10 +1328,13 @@ async function runCheckout() {
   if (ui.cart.some((c) => getDrug(c.id).rx)) { rx = await askRx(); if (!rx) return; }
   $$('.cart-item').forEach((el, i) => { el.style.animationDelay = i * 40 + 'ms'; el.classList.add('leaving'); });
   await new Promise((r) => setTimeout(r, 260 + ui.cart.length * 40));
-  const credit = ui.customerId && ui.payLater ? Math.max(0, total - paid) : 0;
+  if (!ui.cart.length) { renderCart(); return; }
+  const liveSub = cartSubtotal(), liveDisc = discountNow(liveSub), liveTotal = liveSub - liveDisc;
+  const livePaid = ui.card ? 0 : Math.max(0, Number($('#paidInput').value) || 0);
+  const credit = ui.customerId && ui.payLater ? Math.max(0, liveTotal - livePaid) : 0;
   let sale;
   try {
-    sale = checkout(ui.cart, discount, { rx, paid: paid || undefined, customerId: ui.customerId || undefined, credit, override, discountBy, method: ui.card ? 'card' : undefined });
+    sale = checkout(ui.cart, liveDisc, { rx, paid: livePaid || undefined, customerId: ui.customerId || undefined, credit, override, discountBy, method: ui.card ? 'card' : undefined });
   } catch (err) {
     if (err.code === 'INSUFFICIENT_STOCK') {
       beep(false);
@@ -1437,9 +1476,9 @@ function renderStock() {
     $('#soldList').innerHTML = `<div class="sold-summary"><div><small>${t('revenue')}</small><b>${money(today.revenue)}</b></div><div class="fin till"><small>${t('cost')}</small><b>${money(today.cost)}</b></div><div class="fin till"><small>${t('profit')}</small><b style="color:var(--ok)">${money(today.profit)}</b></div></div>`
       + `<div class="find-sale"><input id="findSaleInput" placeholder="${t('findSale')}" /><button class="btn sm" id="findSaleBtn">${t('returnItems')}</button></div>`
       + (sales.map((s, i) => { const refund = s.type === 'refund'; const cust = s.customerId && getCustomer(s.customerId);
-        return `<div class="sale-row ${refund ? 'is-refund' : ''}" style="animation-delay:${i * 30}ms"><div class="sr-top"><span class="pill loc">${new Date(s.at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</span><span style="color:var(--muted);font-size:12px">#${s.id}</span>${refund ? `<span class="pill out">${t('refund')}</span>` : ''}${s.rx ? `<span class="rx-tag">Rx · ${esc(s.rx.doctor)}</span>` : ''}${cust ? `<span class="pill fridge">👤 ${esc(cust.name)}</span>` : ''}<b>${money(s.total)}</b></div>
+        return `<div class="sale-row ${refund ? 'is-refund' : ''}" style="animation-delay:${i * 30}ms"><div class="sr-top"><span class="pill loc">${new Date(s.at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</span><span style="color:var(--muted);font-size:12px">#${esc(s.id)}</span>${refund ? `<span class="pill out">${t('refund')}</span>` : ''}${s.rx ? `<span class="rx-tag">Rx · ${esc(s.rx.doctor)}</span>` : ''}${cust ? `<span class="pill fridge">👤 ${esc(cust.name)}</span>` : ''}<b>${money(s.total)}</b></div>
         <div class="sr-items">${s.items.map((it) => `${Math.abs(it.qty)}× ${esc(drugName(getDrug(it.id) || it))}`).join(' · ')}${s.credit ? ` · <span class="rx-tag">${t('onAccount')} ${money(s.credit)}</span>` : ''}</div>
-        <div class="sr-foot"><span class="sr-profit fin till" style="${refund ? 'color:var(--danger)' : ''}">${t('profit')} ${refund ? '' : '+'}${money(s.profit)}</span>${refund || isCashier() ? '' : `<button class="btn sm ghost" data-return-sale="${s.id}">↩ ${t('returnItems')}</button>`}</div></div>`; }).join('') || `<div class="empty-note">${t('noSalesToday')}</div>`);
+        <div class="sr-foot"><span class="sr-profit fin till" style="${refund ? 'color:var(--danger)' : ''}">${t('profit')} ${refund ? '' : '+'}${money(s.profit)}</span>${refund || isCashier() ? '' : `<button class="btn sm ghost" data-return-sale="${esc(s.id)}">↩ ${t('returnItems')}</button>`}</div></div>`; }).join('') || `<div class="empty-note">${t('noSalesToday')}</div>`);
   }
 }
 
@@ -1467,9 +1506,10 @@ function bindSales() {
     if (packOk(d, code)) addToCart(d.id);
   }));
   $('#cartList').addEventListener('click', (e) => {
+    if (checkingOut) return;
     const row = e.target.closest('.cart-item'); if (!row) return;
-    const line = ui.cart.find((c) => c.id === row.dataset.id);
-    if (e.target.closest('[data-inc]')) { const av = sellable(getDrug(line.id)); if (line.qty < av) line.qty++; else toast(`${av} ${t('units')} max`, 'warn'); }
+    const line = ui.cart.find((c) => c.id === row.dataset.id); if (!line) return;
+    if (e.target.closest('[data-inc]')) { const av = sellable(getDrug(line.id)); if (line.qty < av) { line.qty++; ui.history.push({ id: line.id, n: 1 }); } else toast(`${av} ${t('units')} max`, 'warn'); }
     else if (e.target.closest('[data-dec]')) { line.qty--; if (line.qty <= 0) ui.cart = ui.cart.filter((c) => c !== line); }
     else { openDetail(line.id); return; }
     renderCart();
@@ -1561,10 +1601,11 @@ function firstEmptySlot() {
   for (const u of state.layout.units) for (let l = u.levels - 1; l >= 0; l--) for (let s = 0; s < u.slots; s++) {
     if (!slotOccupants({ unit: u.id, level: l, slot: s }).length) return { unit: u.id, level: l, slot: s };
   }
-  return { unit: state.layout.units[0].id, level: 0, slot: 0 };
+  return state.layout.units[0] ? { unit: state.layout.units[0].id, level: 0, slot: 0 } : null;
 }
 
 function startScan() {
+  if (cashierBlocked()) return;
   stopLayout(); stopFreeWalk(false);
   scan.active = true; scan.counts = {}; scan.log = [];
   $('#scanPharmacyBtn').classList.add('on');
@@ -1593,7 +1634,8 @@ function scanSelect(loc) {
 }
 
 function nextSlot() {
-  const u = unitById(scan.loc.unit);
+  const u = scan.loc && unitById(scan.loc.unit);
+  if (!u) return;
   let { level, slot } = scan.loc;
   slot++; if (slot >= u.slots) { slot = 0; level = level > 0 ? level - 1 : u.levels - 1; }
   scanSelect({ unit: u.id, level, slot });
@@ -1601,7 +1643,8 @@ function nextSlot() {
 
 function renderScanPanel() {
   const p = $('#scanPanel'); const loc = scan.loc; if (!loc) return;
-  const u = unitById(loc.unit); const occ = slotOccupants(loc);
+  const u = unitById(loc.unit); if (!u) return;
+  const occ = slotOccupants(loc);
   p.innerHTML = `
     <div class="sp-head"><span class="live"></span><h3>${t('scanTitle')}</h3><span class="spacer" style="flex:1"></span><button class="btn sm primary" id="scanFinish">${t('finish')}</button></div>
     <div class="sp-body">
@@ -1621,6 +1664,7 @@ function renderScanPanel() {
       <label class="toggle"><input type="checkbox" id="spAuto" ${scan.autoNext ? 'checked' : ''}/> ${t('autoNext')}</label>
       <div class="scan-log">${scan.log.slice(-30).reverse().map((l) => `<div class="log-item"><span class="dot" style="background:${l.color}"></span><div><b>${esc(l.name)}</b> ${esc(l.text)}</div><small>${esc(l.loc)}</small></div>`).join('')}</div>
     </div>`;
+  linkLabels(p);
   $('#scanFinish').onclick = () => { stopScan(); toast(`${t('scanTitle')} ✓ · ${scan.log.length} ${t('scanned').toLowerCase()}`, 'ok'); };
   const sel = () => scanSelect({ unit: $('#spUnit').value, level: Math.min(Number($('#spLevel').value), unitById($('#spUnit').value).levels - 1), slot: Math.min(Number($('#spSlot').value), unitById($('#spUnit').value).slots - 1) });
   $('#spUnit').onchange = sel; $('#spLevel').onchange = sel; $('#spSlot').onchange = sel;
@@ -1649,6 +1693,7 @@ function scanCode(code, known) {
     });
     return;
   }
+  if (cashierBlocked()) return;
   beep(true); scene?.pulseScanner();
   const moved = !d.loc || d.loc.unit !== loc.unit || d.loc.level !== loc.level || d.loc.slot !== loc.slot;
   if (moved) setLocation(d.id, loc);
@@ -1687,7 +1732,7 @@ function bindGlobal() {
     }
   });
   listenForScanner((code) => {
-    if (hasModal() || !tab.owner) return;
+    if (hasModal() || checkingOut || !tab.owner) return;
     if (scan.active) return scanCode(code);
     const d = byBarcode(code);
     if (!d) return unknownBarcode(code);
@@ -1709,7 +1754,7 @@ function bindGlobal() {
     }
     if (e.key === 'F9') { e.preventDefault(); if (ui.view === 'sales') doCheckout(); }
     if (e.key === 'F8') { e.preventDefault(); if (ui.view === 'sales' && !hasModal()) parkCurrent(); }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && ui.view === 'sales' && !hasModal() && (!typing || !e.target.value)) { e.preventDefault(); undoLast(); }
+    if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'z' || e.code === 'KeyZ') && ui.view === 'sales' && !hasModal() && (!typing || !e.target.value)) { e.preventDefault(); undoLast(); }
     // Alt+1…7 follow the order of the side menu (Alt+5 used to open Dashboard, the 6th item).
     if (e.altKey && /^[1-7]$/.test(e.key)) { e.preventDefault(); const order = $$('.nav-btn[data-view]').map((b) => b.dataset.view); if (order[Number(e.key) - 1]) go(order[Number(e.key) - 1]); }
     if (e.key === 'F3') { e.preventDefault(); openPharmacy({ focusSearch: true }); }
@@ -1745,13 +1790,20 @@ function bindGlobal() {
     if (!damagedData()) dailyBackup().then(offsiteBackupOnStart);
   }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
-  $('#importSheet').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) importSheetFile(f); e.target.value = ''; });
+  $('#importSheet').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    if (f) {
+      if (isCashier()) toast(t('pharmacistOnly'), 'warn', 5000);
+      else importSheetFile(f);
+    }
+    e.target.value = '';
+  });
   $('#templateBtn').addEventListener('click', downloadTemplate);
-  $('#exportBtn').addEventListener('click', () => { download(`pharmacy-${localDay()}.json`, exportJSON()); noteOffsite('download'); });
+  $('#exportBtn').addEventListener('click', () => { if (cashierBlocked()) return; download(`pharmacy-${localDay()}.json`, exportJSON()); noteOffsite('download'); });
   $('#importFile').addEventListener('change', async (e) => {
     const f = e.target.files[0]; if (!f) return;
     if (!(await requirePharmacist('reasonRestore'))) { e.target.value = ''; return; }
-    if (blockedBySync()) return;
+    if (blockedBySync()) { e.target.value = ''; return; }
     try { importJSON(await f.text()); toast(t('saved'), 'ok'); } catch (err) { toast(String(err.message || err), 'error'); }
     e.target.value = '';
   });

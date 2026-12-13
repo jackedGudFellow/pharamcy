@@ -48,7 +48,7 @@ export function renderInventory(actions) {
       const pct = Math.min(100, (d.qty / Math.max(1, d.minStock * 4)) * 100);
       const s = status(d); const col = s === 'out' ? 'var(--danger)' : s === 'low' ? 'var(--warn)' : 'var(--ok)';
       const days = daysToExpiry(d);
-      return `<tr data-id="${d.id}">
+      return `<tr data-id="${esc(d.id)}">
         <td><div class="t-name"><span class="swatch" style="background:${d.color}"></span><div><b>${esc(drugName(d))}</b><small>${esc(d.generic || '')}${d.rx ? ' · Rx' : ''}${d.fridge ? ' · ❄' : ''}</small></div></div></td>
         <td class="num">${esc(d.barcode || '—')}</td>
         <td><span class="pill loc">${esc(locLabel(d.loc))}</span></td>
@@ -58,7 +58,7 @@ export function renderInventory(actions) {
         <td class="num ok-text fin">${d.price ? Math.round(((d.price - d.cost) / d.price) * 100) : 0}%</td>
         <td class="num">${esc(d.expiry || '—')}<br><small style="color:var(--muted)">${Number.isFinite(days) ? `${days} ${t('days')}` : ''}</small></td>
         <td>${statusPill(d)}</td>
-        <td>${d.loc ? `<button class="icon-btn" data-walk-to="${d.id}" title="${t('walk')}" aria-label="${t('walk')}"><svg viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 3 3v3M9 12l1-4 4 1 2 3 3 1M10 8l-3 2v3"/></svg></button>` : ''}<button class="icon-btn" data-locate="${d.id}" title="${t('locate')}"><svg viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg></button>${isCashier() ? '' : `<button class="icon-btn" data-edit="${d.id}" title="${t('edit')}"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>`}</td>
+        <td>${d.loc ? `<button class="icon-btn" data-walk-to="${esc(d.id)}" title="${esc(t('walk'))}" aria-label="${esc(t('walk'))}"><svg viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="M10 21l2-6 3 3v3M9 12l1-4 4 1 2 3 3 1M10 8l-3 2v3"/></svg></button>` : ''}<button class="icon-btn" data-locate="${esc(d.id)}" title="${esc(t('locate'))}" aria-label="${esc(t('locate'))}"><svg viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg></button>${isCashier() ? '' : `<button class="icon-btn" data-edit="${esc(d.id)}" title="${esc(t('edit'))}" aria-label="${esc(t('edit'))}"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>`}</td>
       </tr>`;
     }).join('')}</tbody>`;
   if (!rows.length) $('#invTable').innerHTML += `<tbody><tr><td colspan="10" class="empty-note">${t('noResults')}</td></tr></tbody>`;
@@ -103,7 +103,7 @@ export function renderDashboard(actions) {
   const a = todayStats(0), b = todayStats(-1, new Date(Date.now() - 864e5));
   const locale0 = isAr() ? 'ar-IQ' : 'en-GB';
   $('#dashNote').textContent = `${t('today')} · ${new Date().toLocaleDateString(locale0, { weekday: 'long', day: 'numeric', month: 'long' })} · ${t('soFarToday')} (${new Date().toLocaleTimeString(locale0, { hour: '2-digit', minute: '2-digit' })})`;
-  const delta = (x, y) => (y ? Math.round(((x - y) / y) * 100) : null);
+  const delta = (x, y) => (y > 0 ? Math.round(((x - y) / y) * 100) : null);
   const week = Array.from({ length: 7 }, (_, i) => todayStats(i - 6));
   const kpi = (label, val, d, color, spark = '', cls = '') => `<div class="card kpi ${cls}" style="--k:${color}"><small>${esc(label)}</small><div class="v">${val}</div>${d === null ? '' : `<div class="delta ${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d)}% <span style="color:var(--muted);font-weight:500">${t('sameTime')}</span></div>`}${spark}</div>`;
   $('#kpis').innerHTML = [
@@ -119,20 +119,21 @@ export function renderDashboard(actions) {
 
   // 7-day revenue / profit chart (hand-built SVG).
   const days = Array.from({ length: 7 }, (_, i) => todayStats(i - 6));
-  const max = Math.max(1, ...days.map((d) => d.revenue));
+  const max = Math.max(1, ...days.map((d) => Math.max(0, d.revenue, d.profit)));
   const W = 700, H = 220, pad = 28, bw = (W - pad * 2) / 7;
-  const fmtK = (n) => (n >= 1000 ? Math.round(n / 1000) + 'k' : n);
+  const fmtK = (n) => (Math.abs(n) >= 1000 ? Math.round(n / 1000) + 'k' : n);
   const locale = isAr() ? 'ar-IQ' : 'en-US';
+  const showProfit = !isCashier();
   const bars = days.map((d, i) => {
     const x = pad + i * bw + bw * 0.18, w = bw * 0.64;
-    const h1 = ((H - 50) * d.revenue) / max, h2 = ((H - 50) * d.profit) / max;
+    const h1 = Math.max(0, ((H - 50) * d.revenue) / max), h2 = Math.max(0, ((H - 50) * d.profit) / max);
     const label = dayStart(i - 6).toLocaleDateString(locale, { weekday: 'short' });
     return `<rect class="bar" x="${x}" y="${H - 24 - h1}" width="${w}" height="${h1}" rx="6" fill="var(--accent-soft)" style="animation-delay:${i * 50}ms"><title>${money(d.revenue)}</title></rect>
-      <rect class="bar" x="${x + w * 0.2}" y="${H - 24 - h2}" width="${w * 0.6}" height="${h2}" rx="4" fill="var(--accent)" style="animation-delay:${i * 50 + 120}ms"><title>${money(d.profit)}</title></rect>
+      ${showProfit ? `<rect class="bar fin" x="${x + w * 0.2}" y="${H - 24 - h2}" width="${w * 0.6}" height="${h2}" rx="4" fill="var(--accent)" style="animation-delay:${i * 50 + 120}ms"><title>${money(d.profit)}</title></rect>` : ''}
       <text x="${x + w / 2}" y="${H - 6}" text-anchor="middle">${esc(label)}</text>
       <text x="${x + w / 2}" y="${H - 30 - h1}" text-anchor="middle">${fmtK(d.revenue)}</text>`;
   }).join('');
-  $('#chart7').innerHTML = `<div class="legend"><span><i style="background:var(--accent-soft)"></i>${t('revenue')}</span><span><i style="background:var(--accent)"></i>${t('profit')}</span></div><div class="chart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${bars}</svg></div>`;
+  $('#chart7').innerHTML = `<div class="legend"><span><i style="background:var(--accent-soft)"></i>${t('revenue')}</span>${showProfit ? `<span class="fin"><i style="background:var(--accent)"></i>${t('profit')}</span>` : ''}</div><div class="chart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${bars}</svg></div>`;
 
   // Top sellers (7 days)
   const counts = {};
@@ -141,25 +142,25 @@ export function renderDashboard(actions) {
   const topMax = top[0]?.[1] || 1;
   $('#topSellers').innerHTML = `<div class="list">${top.map(([id, n], i) => {
     const d = state.drugs.find((x) => x.id === id); if (!d) return '';
-    return `<div class="list-row" data-open="${id}" style="cursor:pointer"><b style="width:18px;color:var(--muted)">${i + 1}</b><div class="grow"><b>${esc(drugName(d))}</b><div class="hbar"><i style="width:${(n / topMax) * 100}%;animation-delay:${i * 60}ms"></i></div></div><small>${n} ${t('sold')}</small></div>`;
+    return `<div class="list-row" data-open="${esc(id)}" style="cursor:pointer"><b style="width:18px;color:var(--muted)">${i + 1}</b><div class="grow"><b>${esc(drugName(d))}</b><div class="hbar"><i style="width:${(n / topMax) * 100}%;animation-delay:${i * 60}ms"></i></div></div><small>${n} ${t('sold')}</small></div>`;
   }).join('') || `<div class="empty-note">—</div>`}</div>`;
 
   const low = state.drugs.filter(needsReorder).sort((x, y) => sellable(x) - sellable(y)); // includes drugs whose stock has all expired
-  $('#reorderList').innerHTML = `<div class="list">${low.map((d) => `<div class="list-row" data-open="${d.id}" style="cursor:pointer"><span class="swatch" style="background:${d.color};height:24px;width:6px"></span><div class="grow"><b>${esc(drugName(d))}</b><br><small>${sellable(d)} / ${d.minStock} · ${esc(locLabel(d.loc))}</small></div>${statusPill(d)}<b class="num">${t('suggested')} ${reorderQty(d)}</b></div>`).join('') || `<div class="empty-note">✓</div>`}</div>`;
+  $('#reorderList').innerHTML = `<div class="list">${low.map((d) => `<div class="list-row" data-open="${esc(d.id)}" style="cursor:pointer"><span class="swatch" style="background:${d.color};height:24px;width:6px"></span><div class="grow"><b>${esc(drugName(d))}</b><br><small>${sellable(d)} / ${d.minStock} · ${esc(locLabel(d.loc))}</small></div>${statusPill(d)}<b class="num">${t('suggested')} ${reorderQty(d)}</b></div>`).join('') || `<div class="empty-note">✓</div>`}</div>`;
 
   // Forecast: what will run out within 10 days at the current pace.
   const runOut = state.drugs.map((d) => ({ d, f: forecast(d) })).filter(({ d, f }) => d.qty > 0 && f.daysLeft < 10).sort((x, y) => x.f.daysLeft - y.f.daysLeft);
-  $('#runningOutList').innerHTML = `<div class="list">${runOut.map(({ d, f }) => `<div class="list-row" data-open="${d.id}" style="cursor:pointer"><span class="swatch" style="background:${d.color};height:24px;width:6px"></span><div class="grow"><b>${esc(drugName(d))}</b><br><small>${f.perDay.toFixed(1)} ${t('perDay')} · ${d.qty} ${t('units')}</small></div><span class="pill ${f.daysLeft < 4 ? 'out' : 'low'}">~${Math.max(0, Math.round(f.daysLeft))} ${t('days')}</span></div>`).join('') || `<div class="empty-note">✓</div>`}</div>`;
+  $('#runningOutList').innerHTML = `<div class="list">${runOut.map(({ d, f }) => `<div class="list-row" data-open="${esc(d.id)}" style="cursor:pointer"><span class="swatch" style="background:${d.color};height:24px;width:6px"></span><div class="grow"><b>${esc(drugName(d))}</b><br><small>${f.perDay.toFixed(1)} ${t('perDay')} · ${d.qty} ${t('units')}</small></div><span class="pill ${f.daysLeft < 4 ? 'out' : 'low'}">~${Math.max(0, Math.round(f.daysLeft))} ${t('days')}</span></div>`).join('') || `<div class="empty-note">✓</div>`}</div>`;
 
   const slow = state.drugs.map((d) => ({ d, f: forecast(d) })).filter(({ d, f }) => d.qty > 0 && (f.lastSold === null || f.lastSold >= 30)).sort((x, y) => y.d.qty * y.d.cost - x.d.qty * x.d.cost);
-  $('#slowList').innerHTML = `<div class="list">${slow.map(({ d, f }) => `<div class="list-row" data-open="${d.id}" style="cursor:pointer"><span class="swatch" style="background:${d.color};height:24px;width:6px"></span><div class="grow"><b>${esc(drugName(d))}</b><br><small>${f.lastSold === null ? t('neverSold') : `${t('lastSold')} ${f.lastSold} ${t('daysAgo')}`}</small></div><small>${d.qty} ${t('units')} · ${money(d.qty * d.cost)}</small></div>`).join('') || `<div class="empty-note">✓</div>`}</div>`;
+  $('#slowList').innerHTML = `<div class="list">${slow.map(({ d, f }) => `<div class="list-row" data-open="${esc(d.id)}" style="cursor:pointer"><span class="swatch" style="background:${d.color};height:24px;width:6px"></span><div class="grow"><b>${esc(drugName(d))}</b><br><small>${f.lastSold === null ? t('neverSold') : `${t('lastSold')} ${f.lastSold} ${t('daysAgo')}`}</small></div><small>${d.qty} ${t('units')}<span class="fin"> · ${money(d.qty * d.cost)}</span></small></div>`).join('') || `<div class="empty-note">✓</div>`}</div>`;
 
   const expired = expiredBatches();
   $('#writeOffAllBtn').hidden = !expired.length || isCashier();
-  $('#expiredList').innerHTML = `<div class="list">${expired.map(({ d, b }) => `<div class="list-row"><span class="swatch" style="background:${d.color};height:24px;width:6px"></span><div class="grow"><b>${esc(drugName(d))}</b><br><small>${t('batch')} ${esc(b.batch)} · ${esc(b.expiry)} · ${b.qty} ${t('units')}</small></div><small>${money(b.qty * d.cost)}</small>${isCashier() ? '' : `<button class="btn sm danger" data-wo="${d.id}|${b.id}">${t('writeOff')}</button>`}</div>`).join('') || `<div class="empty-note">✓</div>`}</div>`;
+  $('#expiredList').innerHTML = `<div class="list">${expired.map(({ d, b }) => `<div class="list-row"><span class="swatch" style="background:${d.color};height:24px;width:6px"></span><div class="grow"><b>${esc(drugName(d))}</b><br><small>${t('batch')} ${esc(b.batch)} · ${esc(b.expiry)} · ${b.qty} ${t('units')}</small></div><small class="fin">${money(b.qty * d.cost)}</small>${isCashier() ? '' : `<button class="btn sm danger" data-wo="${esc(d.id)}|${esc(b.id)}">${t('writeOff')}</button>`}</div>`).join('') || `<div class="empty-note">✓</div>`}</div>`;
 
   const exp = state.drugs.filter((d) => daysToExpiry(d) <= (state.settings.expiryDays || 60)).sort((x, y) => daysToExpiry(x) - daysToExpiry(y));
-  $('#expiringList').innerHTML = `<div class="list">${exp.map((d) => { const dd = daysToExpiry(d); return `<div class="list-row" data-open="${d.id}" style="cursor:pointer"><span class="swatch" style="background:${d.color};height:24px;width:6px"></span><div class="grow"><b>${esc(drugName(d))}</b><br><small>${t('batch')} ${esc(d.batch || '—')} · ${d.qty} ${t('units')}</small></div><span class="pill ${dd < 0 ? 'expired' : 'expiring'}">${dd} ${t('days')}</span></div>`; }).join('') || `<div class="empty-note">✓</div>`}</div>`;
+  $('#expiringList').innerHTML = `<div class="list">${exp.map((d) => { const dd = daysToExpiry(d); return `<div class="list-row" data-open="${esc(d.id)}" style="cursor:pointer"><span class="swatch" style="background:${d.color};height:24px;width:6px"></span><div class="grow"><b>${esc(drugName(d))}</b><br><small>${t('batch')} ${esc(d.batch || '—')} · ${d.qty} ${t('units')}</small></div><span class="pill ${dd < 0 ? 'expired' : 'expiring'}">${dd} ${t('days')}</span></div>`; }).join('') || `<div class="empty-note">✓</div>`}</div>`;
 
   const rxSales = state.sales.filter((s) => s.rx).slice(-10).reverse();
   $('#rxList').innerHTML = `<div class="list">${rxSales.map((s) => `<div class="list-row"><small style="width:110px">${new Date(s.at).toLocaleString(locale, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}</small><div class="grow"><b>${esc(s.rx.doctor)}</b>${s.rx.patient ? ` → ${esc(s.rx.patient)}` : ''}${s.rx.ref ? ` <small>#${esc(s.rx.ref)}</small>` : ''}<br><small>${s.items.map((i) => `${i.qty}× ${esc(i.name)}`).join(' · ')}</small></div></div>`).join('') || `<div class="empty-note">—</div>`}</div>`;
@@ -233,7 +234,7 @@ export function openEodReport() {
   ].join('\n');
   const m = openModal({ title: t('eodReport'), body, wide: true, footer: `<button class="btn ghost" data-copy>${t('copyText')}</button><button class="btn primary" data-print>${t('print')}</button>` });
   m.el.querySelector('[data-copy]').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(text); toast(t('copied'), 'ok'); } catch (_) { toast('Clipboard blocked', 'warn'); }
+    try { await navigator.clipboard.writeText(text); toast(t('copied'), 'ok'); } catch (_) { toast(t('copyBlocked'), 'warn'); }
   });
   m.el.querySelector('[data-print]').addEventListener('click', () => {
     document.getElementById('printArea').innerHTML = `<h2>${esc(t('appName'))} — ${esc(t('eodReport'))}</h2>${body}`;

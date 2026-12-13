@@ -42,7 +42,8 @@ export function openCashCount() {
 
   const m = openModal({ title: t('cashCount'), body, wide: true, footer: `<button class="btn ghost" data-close>${t('cancel')}</button><button class="btn primary" data-close-day>${t('closeDay')}</button>` });
   let typedTotal = null;
-  const expected = () => (Number($('[data-float]', body).value) || 0) + c.net;
+  const floatVal = () => Math.max(0, Number($('[data-float]', body).value) || 0);
+  const expected = () => floatVal() + c.net;
   const counted = () => (typedTotal !== null ? typedTotal : NOTES.reduce((s, n) => s + n * counts[n], 0));
   const draw = () => {
     $('[data-expected]', body).textContent = money(expected());
@@ -57,7 +58,10 @@ export function openCashCount() {
   body.addEventListener('input', (e) => {
     const n = e.target.dataset.note;
     if (n) { counts[n] = Math.max(0, Math.floor(Number(e.target.value) || 0)); typedTotal = null; $('[data-total]', body).value = ''; }
-    if (e.target.matches('[data-total]')) typedTotal = e.target.value === '' ? null : Math.max(0, Number(e.target.value) || 0);
+    if (e.target.matches('[data-total]')) {
+      typedTotal = e.target.value === '' ? null : Math.max(0, Number(e.target.value) || 0);
+      if (typedTotal !== null) { NOTES.forEach((k) => { counts[k] = 0; const inp = $(`[data-note="${k}"]`, body); if (inp) inp.value = ''; }); }
+    }
     draw();
   });
   // Enter jumps to the next note box.
@@ -68,11 +72,11 @@ export function openCashCount() {
   $('[data-close-day]', m.el).addEventListener('click', () => {
     if (typedTotal === null && !NOTES.some((n) => counts[n])) { toast(t('countHint'), 'warn'); return; }
     const rec = {
-      from: from.toISOString(), float: Number($('[data-float]', body).value) || 0,
+      from: from.toISOString(), float: floatVal(),
       sales: c.sales, payments: c.payments, refunds: c.refunds,
       expected: expected(), counted: counted(), diff: counted() - expected(),
       notes: typedTotal === null ? { ...counts } : undefined,
-      leave: Number($('[data-leave]', body).value) || 0, note: $('[data-note-text]', body).value.trim() || undefined,
+      leave: Math.max(0, Number($('[data-leave]', body).value) || 0), note: $('[data-note-text]', body).value.trim() || undefined,
     };
     closeDay(rec);
     m.close();

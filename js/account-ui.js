@@ -44,7 +44,7 @@ export async function startAccounts() {
   if (!started) {
     started = true;
     // Signed out somewhere else, or the account was removed: back to the sign-in screen.
-    onAccountChange(() => { if (!currentAccount() && !$('#accountGate')) { stopSync(); clearActor(); showGate(); } });
+    onAccountChange(() => { if (!currentAccount()) { stopSync(); clearActor(); if (!$('#accountGate')) showGate(); } });
   }
   if (back?.error) toast(back.error, 'error', 6000);
   await gate();
@@ -158,7 +158,7 @@ function shopsStep() {
 }
 
 // ---------- the sign-in screen ----------
-function closeGate() { const el = $('#accountGate'); if (!el) return; el.classList.remove('open'); setTimeout(() => el.remove(), 250); }
+function closeGate() { const el = $('#accountGate'); if (!el) return; el.removeAttribute('id'); el.classList.remove('open'); setTimeout(() => el.remove(), 250); }
 
 export function showGate() {
   if ($('#accountGate')) return;

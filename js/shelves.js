@@ -160,9 +160,9 @@ export function renderShelves(actions) {
         <div class="sh-title"><i class="sh-badge big" style="background:${shelfColor(u, state.settings.theme)}">${esc(u.id)}</i>
           <div><h2>${esc(unitName(u))}${view.level !== null ? ` <span class="sh-lvtag">· ${t('level')} ${view.level + 1}</span>` : ''}</h2><small>${t(u.type === 'fridge' ? 'fridgeUnit' : u.type === 'gondola' ? 'gondolaUnit' : 'shelfUnit')} · ${u.levels} × ${u.slots}</small></div></div>
         <div class="sh-nav">
-          <button class="icon-btn" data-step="-1" title="←" ${idx <= 0 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <button class="icon-btn" data-step="-1" title="${esc(t('prevUnit'))}" aria-label="${esc(t('prevUnit'))}" ${idx <= 0 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
           <span>${idx + 1} / ${units.length}</span>
-          <button class="icon-btn" data-step="1" title="→" ${idx >= units.length - 1 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+          <button class="icon-btn" data-step="1" title="${esc(t('nextUnit'))}" aria-label="${esc(t('nextUnit'))}" ${idx >= units.length - 1 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
         </div>
       </div>
       <div class="sh-stats">
@@ -241,7 +241,7 @@ function drugCard(d) {
         ${d.qty > 0 ? `<button class="btn sm primary" data-act="add">＋ ${t('addToSale')}</button>` : ''}
         <button class="btn sm" data-act="locate">📍 ${t('showIn3d')}</button>
         <button class="btn sm ghost" data-act="details">${t('details')}</button>
-        <button class="icon-btn sh-card-x" data-act="close" title="${t('close')}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <button class="icon-btn sh-card-x" data-act="close" title="${esc(t('close'))}" aria-label="${esc(t('close'))}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
     </div></div>`;
 }

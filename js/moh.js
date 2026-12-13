@@ -37,11 +37,12 @@ export function searchMoh(rows, q, limit = 6) {
 // The ingredient part of the Ministry's generic text, without strength, salt
 // notes or dosage form: "Amlodipine ( as besylate ) 5 mg tablet" → "Amlodipine".
 export function ingredientOf(generic) {
-  return String(generic || '')
+  const cleanPart = (p) => p
     .replace(/\([^)]*\)/g, ' ')
     .split(/\s+\d/)[0]
     .replace(/\b(tablets?|capsules?|tab|cap|f\.?c\.?|film|coated|scored|oral|vial|ampoule|amp|inj\.?|injection|syrup|suspension|cream|ointment)\b.*$/i, '')
     .replace(/\s+/g, ' ').trim();
+  return String(generic || '').split(/\s*\+\s*/).map(cleanPart).filter(Boolean).join(' + ');
 }
 
 // The app's 3D pack shape for the Ministry's dosage form.

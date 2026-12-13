@@ -58,7 +58,9 @@ const changed = () => listeners.forEach((fn) => { try { fn(); } catch (e) { cons
 export const currentAccount = () => (session?.user ? session.user : null);
 export const accountName = (u = currentAccount()) => u?.user_metadata?.full_name || u?.user_metadata?.name || (u?.email || '').split('@')[0];
 
+let sessionGen = 0;
 function keepSession(s) {
+  sessionGen++;
   session = s && s.access_token ? {
     access_token: s.access_token, refresh_token: s.refresh_token || session?.refresh_token,
     expires_at: Number(s.expires_at) || Math.floor(Date.now() / 1000) + (Number(s.expires_in) || 3600),
@@ -125,9 +127,16 @@ let refreshing = null;
 export async function accessToken() {
   if (!session) return null;
   if (session.expires_at - 60 > Date.now() / 1000 || !navigator.onLine) return session.access_token;
+  if (!session.refresh_token) return session.expires_at > Date.now() / 1000 ? session.access_token : null;
+  const gen = sessionGen;
   return (refreshing ||= gotrue('token?grant_type=refresh_token', { body: { refresh_token: session.refresh_token } })
-    .then((j) => { keepSession(j); return session.access_token; })
+    .then((j) => {
+      if (gen !== sessionGen) return null;
+      keepSession(j);
+      return session.access_token;
+    })
     .catch((e) => {
+      if (gen !== sessionGen) return null;
       // The refresh token was revoked (signed out elsewhere, user deleted): sign in again.
       if (e.status === 400 || e.status === 401 || e.status === 403) { keepSession(null); write(MEMBER, null); changed(); return null; }
       return session?.access_token || null;

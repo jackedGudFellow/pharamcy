@@ -2,6 +2,7 @@
 import { state, getDrug, getSupplier, saveSupplier, getOrder, saveOrder, removeOrder, receiveOrder, status, forecast, needsReorder, reorderQty, localDay } from './store.js';
 import { t, money, drugName, isAr, searchDrugs } from './i18n.js';
 import { $, esc, openModal, toast, confirmBox } from './ui.js';
+import { isCashier } from './staff.js';
 
 const statusPill = (s) => `<span class="pill ${s === 'received' ? 'ok' : s === 'sent' ? 'fridge' : 'loc'}">${t({ draft: 'draft', sent: 'sent', received: 'receivedSt' }[s])}</span>`;
 const orderTotal = (o) => o.lines.reduce((s, l) => s + (l.cost || 0) * (l.qty || 0), 0);
@@ -11,7 +12,7 @@ export function renderOrders() {
   const list = [...state.orders].sort((a, b) => ({ draft: 0, sent: 1, received: 2 }[a.status] - { draft: 0, sent: 1, received: 2 }[b.status]) || new Date(b.createdAt) - new Date(a.createdAt));
   $('#ordersGrid').innerHTML = list.map((o) => {
     const sup = getSupplier(o.supplierId);
-    return `<div class="card order-card" data-order="${o.id}">
+    return `<div class="card order-card" data-order="${esc(o.id)}">
       <div class="oc-top"><b>${esc(o.id)}</b>${statusPill(o.status)}</div>
       <div class="oc-sup">${esc(sup?.name || '—')}</div>
       <div class="oc-lines">${o.lines.slice(0, 4).map((l) => `${l.qty}× ${esc(drugName(getDrug(l.drugId) || { name: '?' }))}`).join(' · ')}${o.lines.length > 4 ? ' …' : ''}</div>
@@ -29,6 +30,7 @@ export function renderOrders() {
 // One draft per supplier with everything that is low, out, or will run out within a week.
 // Pass a list of drugs to limit it to those (e.g. one shelf); a click event or nothing means everything.
 export function suggestOrders(only) {
+  if (isCashier()) { toast(t('pharmacistOnly'), 'warn', 5000); return; }
   const busy = new Set(state.orders.filter((o) => o.status !== 'received').flatMap((o) => o.lines.map((l) => l.drugId)));
   const groups = {};
   for (const d of Array.isArray(only) ? only : state.drugs) {
@@ -52,12 +54,12 @@ function orderText(o) {
 
 export function openOrder(order) {
   const o = JSON.parse(JSON.stringify(order));
-  const locked = o.status === 'received';
+  const locked = o.status === 'received' || isCashier();
   const body = document.createElement('div');
   const draw = () => {
     body.innerHTML = `
       <div class="fields" style="margin-bottom:10px"><div class="field full"><label>${t('supplier')}</label>
-        <select data-sup ${locked ? 'disabled' : ''}>${state.suppliers.map((s) => `<option value="${s.id}" ${s.id === o.supplierId ? 'selected' : ''}>${esc(s.name)}${s.phone ? ' · ' + esc(s.phone) : ''}</option>`).join('')}</select></div></div>
+        <select data-sup ${locked ? 'disabled' : ''}>${state.suppliers.map((s) => `<option value="${esc(s.id)}" ${s.id === o.supplierId ? 'selected' : ''}>${esc(s.name)}${s.phone ? ' · ' + esc(s.phone) : ''}</option>`).join('')}</select></div></div>
       <table class="import-table"><thead><tr><th>${t('name')}</th><th>${t('stock')}</th><th>${t('qty')}</th><th>${t('cost')}</th><th></th></tr></thead><tbody>
       ${o.lines.map((l, i) => { const d = getDrug(l.drugId); return `<tr><td>${esc(d ? drugName(d) : '?')}</td><td>${d ? d.qty : ''}</td>
         <td>${locked ? l.qty : `<input type="number" min="1" data-q="${i}" value="${l.qty}" style="width:80px">`}</td>
@@ -78,7 +80,7 @@ export function openOrder(order) {
     if (e.target.matches('[data-add]')) {
       const res = body.querySelector('[data-res]'), q = e.target.value.trim();
       const list = searchDrugs(state.drugs, q, 6);
-      res.innerHTML = list.map((d) => `<div class="result" data-pick="${d.id}"><span class="swatch" style="background:${d.color}"></span><div class="r-main"><div class="r-name">${esc(drugName(d))}</div><div class="r-sub">${d.qty} ${t('units')}</div></div><div class="r-price">${money(d.cost)}</div></div>`).join('');
+      res.innerHTML = list.map((d) => `<div class="result" data-pick="${esc(d.id)}"><span class="swatch" style="background:${d.color}"></span><div class="r-main"><div class="r-name">${esc(drugName(d))}</div><div class="r-sub">${d.qty} ${t('units')}</div></div><div class="r-price">${money(d.cost)}</div></div>`).join('');
       res.classList.toggle('open', !!(q && list.length));
     }
   });
@@ -89,7 +91,7 @@ export function openOrder(order) {
     if (pk) { const d = getDrug(pk.dataset.pick); const ex = o.lines.find((l) => l.drugId === d.id); if (ex) ex.qty++; else o.lines.push({ drugId: d.id, qty: Math.max(1, forecast(d).suggest || d.minStock), cost: d.cost }); draw(); body.querySelector('[data-add]')?.focus(); }
   });
   const persist = (extra = {}) => saveOrder({ ...o, ...extra });
-  m.el.querySelector('[data-copy]').onclick = async () => { try { await navigator.clipboard.writeText(orderText(o)); toast(t('copied'), 'ok'); } catch (_) { toast('Clipboard blocked', 'warn'); } };
+  m.el.querySelector('[data-copy]').onclick = async () => { try { await navigator.clipboard.writeText(orderText(o)); toast(t('copied'), 'ok'); } catch (_) { toast(t('copyBlocked'), 'warn'); } };
   m.el.querySelector('[data-save]')?.addEventListener('click', () => { if (o.lines.length) persist(); m.close(); });
   m.el.querySelector('[data-sent]')?.addEventListener('click', async () => { const saved = persist({ status: 'sent', sentAt: new Date().toISOString() }); try { await navigator.clipboard.writeText(orderText(saved)); toast(`${t('sent')} · ${t('copied')}`, 'ok'); } catch (_) { toast(t('sent'), 'ok'); } m.close(); });
   m.el.querySelector('[data-recv]')?.addEventListener('click', () => { const saved = persist(); m.close(); openReceive(saved); });
@@ -113,7 +115,7 @@ function openReceive(o) {
   const m = openModal({ title: `${t('receiveOrder')} · ${o.id}`, body, wide: true, footer: `<button class="btn ghost" data-close>${t('cancel')}</button><button class="btn primary" data-ok>${t('receiveOrder')}</button>` });
   m.el.querySelector('[data-ok]').onclick = () => {
     const v = (k, i) => m.body.querySelector(`[data-${k}="${i}"]`).value;
-    const lines = o.lines.map((l, i) => ({ drugId: l.drugId, qty: Math.max(0, Math.round(Number(v('rq', i)) || 0)), batch: v('rb', i).trim(), expiry: v('re', i), cost: Number(v('rc', i)) || l.cost }));
+    const lines = o.lines.map((l, i) => ({ drugId: l.drugId, qty: Math.max(0, Math.round(Number(v('rq', i)) || 0)), batch: v('rb', i).trim(), expiry: v('re', i), cost: Math.max(0, Number(v('rc', i)) || l.cost || 0) }));
     const missing = lines.findIndex((l, i) => l.qty > 0 && !l.expiry && m.body.querySelector(`[data-re="${i}"]`).required);
     if (missing >= 0) {
       const inp = m.body.querySelector(`[data-re="${missing}"]`);
@@ -127,9 +129,10 @@ function openReceive(o) {
 }
 
 function openSuppliers() {
+  if (isCashier()) { toast(t('pharmacistOnly'), 'warn', 5000); return; }
   const body = document.createElement('div');
   const draw = () => {
-    body.innerHTML = `<div class="list" style="padding:0">${state.suppliers.map((s) => `<div class="list-row"><div class="grow"><input data-n="${s.id}" value="${esc(s.name)}" aria-label="${t('supplier')}"></div><div style="width:40%"><input data-p="${s.id}" value="${esc(s.phone || '')}" placeholder="${t('phone')}"></div><small style="width:70px;text-align:end">${state.drugs.filter((d) => d.supplierId === s.id).length} ${t('lines')}</small></div>`).join('')}</div>
+    body.innerHTML = `<div class="list" style="padding:0">${state.suppliers.map((s) => `<div class="list-row"><div class="grow"><input data-n="${esc(s.id)}" value="${esc(s.name)}" aria-label="${esc(t('supplier'))}"></div><div style="width:40%"><input data-p="${esc(s.id)}" value="${esc(s.phone || '')}" placeholder="${esc(t('phone'))}"></div><small style="width:70px;text-align:end">${state.drugs.filter((d) => d.supplierId === s.id).length} ${t('lines')}</small></div>`).join('')}</div>
       <button class="btn" data-addsup style="margin-top:10px">＋ ${t('addSupplier')}</button>`;
   };
   draw();

@@ -178,8 +178,8 @@ export function openDrugForm(opts = {}) {
     </div>`;
 
   const footer = `${editing ? `<button class="btn ghost danger" data-del>${t('delete')}</button><span class="spacer"></span>` : ''}<button class="btn ghost" data-close>${t('cancel')}</button><button class="btn primary" data-save>${t('save')}</button>`;
-  let viewer, closed = false;
-  const m = openModal({ title: editing ? `${t('edit')} · ${drugName(editing)}` : t('addDrug'), body, footer, wide: true, onClose: () => { closed = true; viewer?.dispose(); } });
+  let viewer, closed = false, previewTimer;
+  const m = openModal({ title: editing ? `${t('edit')} · ${drugName(editing)}` : t('addDrug'), body, footer, wide: true, onClose: () => { closed = true; clearTimeout(previewTimer); viewer?.dispose(); } });
   const f = (n) => body.querySelector(`[name="${n}"]`);
 
   const fillLevels = () => {
@@ -203,7 +203,6 @@ export function openDrugForm(opts = {}) {
     loc: f('unit').value ? { unit: f('unit').value, level: Number(f('level').value), slot: Number(f('slot').value) } : null,
   });
 
-  let previewTimer;
   const refresh = () => {
     const v = read();
     const per = v.price - v.cost;
@@ -212,6 +211,7 @@ export function openDrugForm(opts = {}) {
     if (!f('price').value && v.cost) f('price').placeholder = String(roundTo(v.cost * 1.35));
     clearTimeout(previewTimer);
     previewTimer = setTimeout(() => {
+      if (closed) return;
       invalidateTextures('__preview');
       viewer?.setDrug({ ...v, id: '__preview', name: v.name || 'New drug' });
     }, 120);
@@ -232,7 +232,7 @@ export function openDrugForm(opts = {}) {
       d.photo = await readPhoto(file);
       body.querySelector('[data-thumb]').innerHTML = `<img src="${d.photo}" alt="">`;
       body.querySelector('[data-nophoto]').hidden = false; refresh();
-    } catch (_) { toast('Image error', 'error'); }
+    } catch (_) { toast(t('imageError'), 'error'); }
   });
   body.querySelector('[data-nophoto]').addEventListener('click', (e) => {
     d.photo = undefined; body.querySelector('[data-thumb]').textContent = '📷'; e.target.hidden = true; refresh();

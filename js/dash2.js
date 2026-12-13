@@ -54,14 +54,16 @@ export function renderHourChart(box) {
   const active = [...busy, now.getHours()];
   const h0 = Math.max(0, Math.min(8, ...active) - 1), h1 = Math.min(23, Math.max(22, ...active));
   const hours = Array.from({ length: h1 - h0 + 1 }, (_, i) => h0 + i);
+  const min = Math.min(0, ...hours.map((h) => Math.min(today[h] || 0, yest[h] || 0)));
   const max = Math.max(1, ...hours.map((h) => Math.max(today[h] || 0, yest[h] || 0)));
+  const span = Math.max(1, max - min);
   const W = Math.max(320, Math.round((box.clientWidth || 720) - 20)), H = 210, L = 44, R = 14, T = 14, B = 26;
   const x = (h) => L + ((h - h0) * (W - L - R)) / (h1 - h0);
-  const y = (v) => T + (H - T - B) * (1 - v / max);
+  const y = (v) => T + (H - T - B) * (1 - (v - min) / span);
   const line = (arr) => hours.filter((h) => arr[h] !== null).map((h) => `${x(h).toFixed(1)},${y(arr[h]).toFixed(1)}`).join(' ');
-  const ticks = [0, 0.5, 1].map((f) => max * f);
+  const ticks = [min, min + span * 0.5, max];
   const tAt = today[now.getHours()] || 0, yAt = yest[now.getHours()] || 0;
-  const pace = yAt ? Math.round(((tAt - yAt) / yAt) * 100) : null;
+  const pace = yAt > 0 ? Math.round(((tAt - yAt) / yAt) * 100) : null;
   const locale = isAr() ? 'ar-IQ' : 'en-GB';
   const hl = (h) => new Date(2000, 0, 1, h).toLocaleTimeString(locale, { hour: 'numeric' });
   box.innerHTML = `

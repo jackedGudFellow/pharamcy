@@ -41,14 +41,21 @@ async function analyseFiles(files) {
   const body = document.createElement('div');
   body.innerHTML = `<div class="pb-progress"><b data-pb-step></b><div class="pb-bar"><i data-pb-bar></i></div><small data-pb-note>${t('pbFirstTime')}</small></div>`;
   let cancelled = false;
-  const m = openModal({ title: t('pbReading'), body, footer: `<button class="btn ghost" data-pb-cancel>${t('cancel')}</button>`, onClose: () => { cancelled = true; } });
+  const ctrl = new AbortController();
+  const m = openModal({ title: t('pbReading'), body, footer: `<button class="btn ghost" data-pb-cancel>${t('cancel')}</button>`, onClose: () => { cancelled = true; ctrl.abort(); } });
   m.el.querySelector('[data-pb-cancel]').addEventListener('click', () => m.close());
   const step = (i, frac, label) => {
     body.querySelector('[data-pb-step]').textContent = `${label} · ${i + 1} / ${files.length}`;
     body.querySelector('[data-pb-bar]').style.width = `${Math.round(((i + Math.min(1, frac)) / files.length) * 100)}%`;
   };
+  let terminate = null;
   try {
-    const [{ recognizeCanvas }, mohRows] = await Promise.all([import('./invoice-ocr.js'), loadMoh().catch(() => [])]);
+    const [{ recognizeCanvas, terminateOcr }, mohRows] = await Promise.all([import('./invoice-ocr.js'), loadMoh().catch(() => [])]);
+    terminate = terminateOcr;
+    const recognize = (canvas, opts) => {
+      if (cancelled || ctrl.signal.aborted) throw new DOMException('cancelled', 'AbortError');
+      return recognizeCanvas(canvas, { ...opts, signal: ctrl.signal });
+    };
     const index = makeIndex(state.drugs, mohRows);
     const out = [];
     for (let i = 0; i < files.length; i++) {
@@ -56,11 +63,12 @@ async function analyseFiles(files) {
       const f = files[i];
       try {
         const p = f.type.startsWith('video/')
-          ? await readVideo(f, index, recognizeCanvas, (x) => step(i, x, f.name))
-          : await readPhoto(f, index, recognizeCanvas, (x) => step(i, x, f.name));
+          ? await readVideo(f, index, recognize, (x) => step(i, x, f.name))
+          : await readPhoto(f, index, recognize, (x) => step(i, x, f.name));
         p.file = f.name; p.n = i + 1;
         out.push(p);
       } catch (err) {
+        if (cancelled || err?.name === 'AbortError') return null;
         console.warn('photo build', f.name, err);
         toast(`${f.name}: ${t('pbUnreadable')}`, 'warn', 6000);
       }
@@ -70,8 +78,10 @@ async function analyseFiles(files) {
     return out;
   } catch (err) {
     m.close();
-    toast(`${t('pbFailed')}: ${err.message || err}`, 'error', 8000);
+    if (!cancelled && err?.name !== 'AbortError') toast(`${t('pbFailed')}: ${err.message || err}`, 'error', 8000);
     return null;
+  } finally {
+    terminate?.().catch(() => {});
   }
 }
 
@@ -241,7 +251,7 @@ function review(props, onBuilt) {
   m.el.querySelector('[data-pb-build]').addEventListener('click', () => {
     const made = build(props, mode);
     m.close();
-    toast(`🧊 ${made.units.length} ${t('pbUnits')} · ${made.placed} ${t('pbDrugs')}${made.created ? ` · ${made.created} ${t('pbNewDrugs')}` : ''}${made.crowded ? ` · ${t('pbCrowded')}` : ''}`, made.crowded ? 'warn' : 'success', 7000);
+    toast(`🧊 ${made.units.length} ${t('pbUnits')} · ${made.placed} ${t('pbDrugs')}${made.created ? ` · ${made.created} ${t('pbNewDrugs')}` : ''}${made.crowded ? ` · ${t('pbCrowded')}` : ''}`, made.crowded ? 'warn' : 'ok', 7000);
     onBuilt?.(made.units);
   });
 }

@@ -35,21 +35,23 @@ export function parseNumber(value) {
 export function parseDate(value, { monthYear = true } = {}) {
   const s = normalizeMarks(value);
   const iso = /\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(s);
-  if (iso) return isoDate(+iso[1], +iso[2], +iso[3]);
-  const dayFirst = /\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/.exec(s);
+  if (iso) { const d = isoDate(+iso[1], +iso[2], +iso[3]); if (d) return d; }
+  const dayFirst = /\b(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2}|\d{2})\b/.exec(s);
   if (dayFirst) {
     let year = +dayFirst[3];
     if (year < 100) year += 2000;
-    return isoDate(year, +dayFirst[2], +dayFirst[1]);
+    const d = isoDate(year, +dayFirst[2], +dayFirst[1]);
+    if (d) return d;
   }
   if (!monthYear) return '';
   const yearMonth = /\b(20\d{2})[-/.](\d{1,2})\b/.exec(s);
-  if (yearMonth) return monthEnd(+yearMonth[1], +yearMonth[2]);
+  if (yearMonth) { const d = monthEnd(+yearMonth[1], +yearMonth[2]); if (d) return d; }
   const monthFirst = /(?:^|[^\d/.-])(\d{1,2})[-/.](20\d{2}|\d{2})(?![\d/.-])/.exec(s);
   if (monthFirst) {
     let year = +monthFirst[2];
     if (year < 100) year += 2000;
-    return monthEnd(year, +monthFirst[1]);
+    const d = monthEnd(year, +monthFirst[1]);
+    if (d) return d;
   }
   return '';
 }
@@ -58,7 +60,7 @@ export function monthEnd(y, m) {
   return isoDate(y, m, new Date(y, m, 0).getDate());
 }
 function isoDate(y, m, d) {
-  if (m < 1 || m > 12 || d < 1 || d > 31) return '';
+  if (!(y >= 2000 && y <= 2099) || m < 1 || m > 12 || d < 1 || d > 31) return '';
   const dt = new Date(y, m - 1, d);
   if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return '';
   return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
